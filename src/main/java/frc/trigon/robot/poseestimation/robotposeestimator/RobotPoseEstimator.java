@@ -2,7 +2,6 @@ package frc.trigon.robot.poseestimation.robotposeestimator;
 
 import com.pathplanner.lib.util.PathPlannerLogging;
 import edu.wpi.first.math.VecBuilder;
-import edu.wpi.first.math.estimator.SwerveDrivePoseEstimator;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -19,6 +18,8 @@ import frc.trigon.robot.constants.FieldConstants;
 import frc.trigon.robot.poseestimation.apriltagcamera.AprilTagCamera;
 import frc.trigon.robot.poseestimation.relativerobotposesource.RelativeRobotPoseSource;
 import frc.trigon.robot.poseestimation.relativerobotposesource.RelativeRobotPoseSourceConstants;
+import frc.trigon.robot.poseestimation.slipcompensatedposeestimation.SlipCompensatedSwerveDriveOdometry;
+import frc.trigon.robot.poseestimation.slipcompensatedposeestimation.SlipCompensatedSwerveDrivePoseEstimator;
 import frc.trigon.robot.subsystems.swerve.SwerveConstants;
 import org.littletonrobotics.junction.AutoLogOutput;
 import org.littletonrobotics.junction.Logger;
@@ -27,10 +28,10 @@ import java.util.Arrays;
 import java.util.Map;
 
 /**
- * A class that estimates the robot's pose using WPILib's {@link SwerveDrivePoseEstimator} and {@link SwerveDriveOdometry}.
+ * A class that estimates the robot's pose using a {@link SlipCompensatedSwerveDrivePoseEstimator}, and logs a {@link SlipCompensatedSwerveDriveOdometry} for comparison.
  */
 public class RobotPoseEstimator implements AutoCloseable {
-    private final SwerveDrivePoseEstimator swerveDrivePoseEstimator = createSwerveDrivePoseEstimator();
+    private final SlipCompensatedSwerveDrivePoseEstimator swerveDrivePoseEstimator = createSwerveDrivePoseEstimator();
     private final SwerveDriveOdometry swerveDriveOdometry = createSwerveDriveOdometry();
     private final Field2d field = new Field2d();
     private final AprilTagCamera[] aprilTagCameras;
@@ -261,6 +262,16 @@ public class RobotPoseEstimator implements AutoCloseable {
         QuickSortHandler.sort(aprilTagCameras, AprilTagCamera::getLatestResultTimestampSeconds);
     }
 
+    /**
+     * Gets the current drive torque current of each swerve module.
+     * The swerve is looked up on every call instead of when the estimators are created, since the robot pose estimator is created before the swerve.
+     *
+     * @return the drive torque current of each module, in amps
+     */
+    private double[] getDriveTorqueCurrentsAmps() {
+        return RobotContainer.SWERVE.getDriveTorqueCurrentsAmps();
+    }
+
     private SwerveDriveOdometry createSwerveDriveOdometry() {
         final SwerveModulePosition[] swerveModulePositions = {
                 new SwerveModulePosition(),
@@ -269,14 +280,16 @@ public class RobotPoseEstimator implements AutoCloseable {
                 new SwerveModulePosition()
         };
 
-        return new SwerveDriveOdometry(
+        return new SlipCompensatedSwerveDriveOdometry(
                 SwerveConstants.KINEMATICS,
                 new Rotation2d(),
-                swerveModulePositions
+                swerveModulePositions,
+                this::getDriveTorqueCurrentsAmps,
+                RobotPoseEstimatorConstants.SLIP_COMPENSATION_CONFIG
         );
     }
 
-    private SwerveDrivePoseEstimator createSwerveDrivePoseEstimator() {
+    private SlipCompensatedSwerveDrivePoseEstimator createSwerveDrivePoseEstimator() {
         final SwerveModulePosition[] swerveModulePositions = {
                 new SwerveModulePosition(),
                 new SwerveModulePosition(),
@@ -284,13 +297,16 @@ public class RobotPoseEstimator implements AutoCloseable {
                 new SwerveModulePosition()
         };
 
-        return new SwerveDrivePoseEstimator(
+        return new SlipCompensatedSwerveDrivePoseEstimator(
                 SwerveConstants.KINEMATICS,
                 new Rotation2d(),
                 swerveModulePositions,
                 new Pose2d(),
                 RobotPoseEstimatorConstants.ODOMETRY_STANDARD_DEVIATIONS.toMatrix(),
-                VecBuilder.fill(0, 0, 0)
+                VecBuilder.fill(0, 0, 0),
+                this::getDriveTorqueCurrentsAmps,
+                RobotPoseEstimatorConstants.SLIP_COMPENSATION_CONFIG,
+                RobotPoseEstimatorConstants.ODOMETRY_UNCERTAINTY_CONFIG
         );
     }
 }
