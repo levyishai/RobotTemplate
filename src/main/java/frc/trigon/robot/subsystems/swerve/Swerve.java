@@ -141,6 +141,18 @@ public class Swerve extends MotorSubsystem {
     }
 
     /**
+     * Gets the drive torque current of each swerve module. Used by the pose estimator to compensate for the wheels slipping.
+     *
+     * @return the drive torque current of each module, in amps, in the same order as the modules
+     */
+    public double[] getDriveTorqueCurrentsAmps() {
+        final double[] driveTorqueCurrentsAmps = new double[swerveModules.length];
+        for (int i = 0; i < swerveModules.length; i++)
+            driveTorqueCurrentsAmps[i] = swerveModules[i].getDriveTorqueCurrentAmps();
+        return driveTorqueCurrentsAmps;
+    }
+
+    /**
      * Gets the positions of the drive wheels in radians. We don't use a {@link Rotation2d} because this method returns distance, not rotations.
      * This is used for calculating the diameters of the wheels by finding out how far they moved from the radians turned.
      *

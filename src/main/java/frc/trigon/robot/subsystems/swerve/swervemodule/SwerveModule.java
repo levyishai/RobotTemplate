@@ -110,6 +110,13 @@ public class SwerveModule {
     }
 
     /**
+     * @return the torque current of the drive motor, in amps. Positive when the motor pushes the wheel in the direction its position increases
+     */
+    public double getDriveTorqueCurrentAmps() {
+        return driveMotor.getSignal(TalonFXSignal.TORQUE_CURRENT);
+    }
+
+    /**
      * Gets the position of the drive wheel in meters. We don't use a {@link Rotation2d} because this function returns distance, not rotations.
      *
      * @return the position of the drive wheel in meters
