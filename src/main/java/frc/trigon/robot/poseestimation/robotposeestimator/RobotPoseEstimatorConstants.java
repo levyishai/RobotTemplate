@@ -18,7 +18,7 @@ public class RobotPoseEstimatorConstants {
             ODOMETRY_FREQUENCY_HERTZ
     );
     static final OdometryUncertaintyConfig ODOMETRY_UNCERTAINTY_CONFIG = new OdometryUncertaintyConfig(
-            0.01,
+            0.003,
             0.2
     );
 }
