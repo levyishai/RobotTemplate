@@ -1,4 +1,4 @@
-package frc.trigon.robot.poseestimation.apriltagcamera.io;
+package frc.trigon.robot.poseestimation.apriltagcamera.io.limelight;
 
 import edu.wpi.first.math.geometry.Pose3d;
 import frc.trigon.lib.utilities.DynamicCameraTransform;

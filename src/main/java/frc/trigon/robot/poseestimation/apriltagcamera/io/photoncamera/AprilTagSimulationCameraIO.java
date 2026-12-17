@@ -1,4 +1,4 @@
-package frc.trigon.robot.poseestimation.apriltagcamera.io;
+package frc.trigon.robot.poseestimation.apriltagcamera.io.photoncamera;
 
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;

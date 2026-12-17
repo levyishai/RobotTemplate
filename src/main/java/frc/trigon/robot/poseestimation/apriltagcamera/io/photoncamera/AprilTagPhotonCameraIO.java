@@ -1,4 +1,4 @@
-package frc.trigon.robot.poseestimation.apriltagcamera.io;
+package frc.trigon.robot.poseestimation.apriltagcamera.io.photoncamera;
 
 import edu.wpi.first.math.Matrix;
 import edu.wpi.first.math.geometry.Pose3d;
@@ -36,7 +36,10 @@ public class AprilTagPhotonCameraIO extends AprilTagCameraIO {
 
     @Override
     protected void updateInputs(AprilTagCameraInputsAutoLogged inputs) {
-        final PhotonPipelineResult latestResult = getLatestPipelineResult();
+        final List<PhotonPipelineResult> unreadResults = photonCamera.getAllUnreadResults();
+        updateRawTagInputs(inputs, unreadResults);
+
+        final PhotonPipelineResult latestResult = getLatestPipelineResult(unreadResults);
 
         inputs.hasResult = latestResult != null && latestResult.hasTargets();
         if (inputs.hasResult) {
@@ -47,8 +50,23 @@ public class AprilTagPhotonCameraIO extends AprilTagCameraIO {
         updateNoTargetInputs(inputs);
     }
 
-    private PhotonPipelineResult getLatestPipelineResult() {
-        final List<PhotonPipelineResult> unreadResults = photonCamera.getAllUnreadResults();
+    /**
+     * Logs the raw detections of every unread result, not only the latest one, along with the camera's calibration.
+     * This is what makes it possible to replay the pose estimation from a log, and to calibrate from it.
+     * The calibration is read every loop, because PhotonVision only publishes it after the camera connects, and it can be recalibrated while the robot runs.
+     */
+    private void updateRawTagInputs(AprilTagCameraInputsAutoLogged inputs, List<PhotonPipelineResult> unreadResults) {
+        final TagFrameFlattener.FlattenedTagFrames flattenedFrames = TagFrameFlattener.flatten(unreadResults);
+        inputs.frameTimestampsSeconds = flattenedFrames.frameTimestampsSeconds();
+        inputs.tagCountsPerFrame = flattenedFrames.tagCountsPerFrame();
+        inputs.frameTagIDs = flattenedFrames.tagIDs();
+        inputs.frameTagCornersPixels = flattenedFrames.tagCornersPixels();
+
+        inputs.cameraMatrix = photonCamera.getCameraMatrix().map(Matrix::getData).orElse(new double[0]);
+        inputs.distortionCoefficients = photonCamera.getDistCoeffs().map(Matrix::getData).orElse(new double[0]);
+    }
+
+    private PhotonPipelineResult getLatestPipelineResult(List<PhotonPipelineResult> unreadResults) {
         return unreadResults.isEmpty() ? null : unreadResults.get(unreadResults.size() - 1);
     }
 

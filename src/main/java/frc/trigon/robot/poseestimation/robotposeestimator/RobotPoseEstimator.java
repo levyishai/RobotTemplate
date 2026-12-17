@@ -17,6 +17,7 @@ import frc.trigon.lib.utilities.flippable.Flippable;
 import frc.trigon.robot.RobotContainer;
 import frc.trigon.robot.constants.FieldConstants;
 import frc.trigon.robot.poseestimation.apriltagcamera.AprilTagCamera;
+import frc.trigon.robot.poseestimation.odometryquality.OdometrySlipCalculator;
 import frc.trigon.robot.poseestimation.relativerobotposesource.RelativeRobotPoseSource;
 import frc.trigon.robot.poseestimation.relativerobotposesource.RelativeRobotPoseSourceConstants;
 import frc.trigon.robot.subsystems.swerve.SwerveConstants;
@@ -32,6 +33,7 @@ import java.util.Map;
 public class RobotPoseEstimator implements AutoCloseable {
     private final SwerveDrivePoseEstimator swerveDrivePoseEstimator = createSwerveDrivePoseEstimator();
     private final SwerveDriveOdometry swerveDriveOdometry = createSwerveDriveOdometry();
+    private final OdometrySlipCalculator odometrySlipCalculator = new OdometrySlipCalculator(SwerveConstants.KINEMATICS);
     private final Field2d field = new Field2d();
     private final AprilTagCamera[] aprilTagCameras;
     private final RelativeRobotPoseSource relativeRobotPoseSource;
@@ -138,6 +140,8 @@ public class RobotPoseEstimator implements AutoCloseable {
             swerveDrivePoseEstimator.updateWithTime(timestamps[i], gyroRotations[i], swerveWheelPositions[i]);
             swerveDriveOdometry.update(gyroRotations[i], swerveWheelPositions[i]);
         }
+
+        odometrySlipCalculator.logSlipSignals(swerveWheelPositions, gyroRotations);
     }
 
     /**
