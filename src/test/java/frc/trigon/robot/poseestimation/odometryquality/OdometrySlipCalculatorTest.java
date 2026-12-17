@@ -62,6 +62,55 @@ public class OdometrySlipCalculatorTest {
         assertEquals(-0.04, signals.wheelMinusGyroYawRadians(), 1e-3);
     }
 
+    @Test
+    void stepsContinueFromTheLastUpdateOfThePreviousCall() {
+        final OdometrySlipCalculator.OdometrySlipSignals[] firstCallSignals = slipCalculator.calculateStepsSignals(
+                new SwerveModulePosition[][]{createModulePositions(0, 0, 0), createModulePositions(0.01, 0, 0)},
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero}
+        );
+        final OdometrySlipCalculator.OdometrySlipSignals[] secondCallSignals = slipCalculator.calculateStepsSignals(
+                new SwerveModulePosition[][]{createModulePositions(0.02, 0, 0)},
+                new Rotation2d[]{Rotation2d.kZero}
+        );
+
+        assertEquals(1, firstCallSignals.length);
+        assertEquals(1, secondCallSignals.length);
+        assertEquals(0.01, secondCallSignals[0].stepLengthMeters(), TOLERANCE);
+    }
+
+    @Test
+    void gyroYawJumpWithoutResetIsCountedAsSlip() {
+        calculateStationarySteps(Rotation2d.kZero);
+        final OdometrySlipCalculator.OdometrySlipSignals[] signals = calculateStationarySteps(Rotation2d.kCCW_90deg);
+
+        assertEquals(1, signals.length);
+        assertEquals(-Math.PI / 2, signals[0].wheelMinusGyroYawRadians(), TOLERANCE);
+    }
+
+    @Test
+    void gyroYawJumpAfterResetIsNotCountedAsSlip() {
+        calculateStationarySteps(Rotation2d.kZero);
+        slipCalculator.resetAfterGyroYawChange();
+
+        final OdometrySlipCalculator.OdometrySlipSignals[] callWithJumpSignals = calculateStationarySteps(Rotation2d.kZero, Rotation2d.kCCW_90deg);
+        final OdometrySlipCalculator.OdometrySlipSignals[] callAfterJumpSignals = calculateStationarySteps(Rotation2d.kCCW_90deg, Rotation2d.kCCW_90deg);
+
+        assertEquals(0, callWithJumpSignals.length);
+        assertEquals(1, callAfterJumpSignals.length);
+        assertEquals(0, callAfterJumpSignals[0].wheelMinusGyroYawRadians(), TOLERANCE);
+    }
+
+    /**
+     * Calculates the steps of odometry updates in which the robot stands still, and only the gyro's yaw changes.
+     */
+    private OdometrySlipCalculator.OdometrySlipSignals[] calculateStationarySteps(Rotation2d... gyroRotations) {
+        final SwerveModulePosition[][] swerveWheelPositions = new SwerveModulePosition[gyroRotations.length][];
+        for (int i = 0; i < gyroRotations.length; i++)
+            swerveWheelPositions[i] = createModulePositions(0, 0, 0);
+
+        return slipCalculator.calculateStepsSignals(swerveWheelPositions, gyroRotations);
+    }
+
     /**
      * Calculates the signals for a step in which the wheels move exactly as a rigid robot with the given motion would make them move.
      */

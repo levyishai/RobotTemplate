@@ -19,6 +19,7 @@ public class OdometrySlipCalculator {
     private final Translation2d[] moduleLocations;
     private SwerveModulePosition[] previousPositions = null;
     private Rotation2d previousGyroRotation = null;
+    private boolean shouldSkipNextOdometryUpdates = false;
 
     public OdometrySlipCalculator(SwerveDriveKinematics kinematics) {
         this.kinematics = kinematics;
@@ -27,25 +28,49 @@ public class OdometrySlipCalculator {
 
     /**
      * Calculates and logs the slip signals of every step between the given odometry updates, and the step from the last update of the previous call.
-     * The very first update only sets the starting point, because a step needs a start and an end.
      *
      * @param swerveWheelPositions the swerve wheel positions of each odometry update since the last call
      * @param gyroRotations        the gyro rotations of each odometry update since the last call
      */
     public void logSlipSignals(SwerveModulePosition[][] swerveWheelPositions, Rotation2d[] gyroRotations) {
-        final int totalUpdates = swerveWheelPositions.length;
-        final double[]
-                kinematicResidualsMeters = new double[totalUpdates],
-                wheelMinusGyroYawsRadians = new double[totalUpdates],
-                stepLengthsMeters = new double[totalUpdates];
+        final OdometrySlipSignals[] stepsSignals = calculateStepsSignals(swerveWheelPositions, gyroRotations);
+
+        Logger.recordOutput("OdometrySlip/KinematicResidualsMeters", Arrays.stream(stepsSignals).mapToDouble(OdometrySlipSignals::kinematicResidualMeters).toArray());
+        Logger.recordOutput("OdometrySlip/WheelMinusGyroYawsRadians", Arrays.stream(stepsSignals).mapToDouble(OdometrySlipSignals::wheelMinusGyroYawRadians).toArray());
+        Logger.recordOutput("OdometrySlip/StepLengthsMeters", Arrays.stream(stepsSignals).mapToDouble(OdometrySlipSignals::stepLengthMeters).toArray());
+    }
+
+    /**
+     * Restarts the steps after the gyro's yaw was set, so the jump in yaw is not counted as slip.
+     * Setting the yaw waits until the gyro applies it, while the odometry thread keeps sampling.
+     * Because of that, only the odometry updates of the next call can contain both the old and the new yaw, so they are skipped, and the steps restart from the call after it.
+     */
+    public void resetAfterGyroYawChange() {
+        shouldSkipNextOdometryUpdates = true;
+    }
+
+    /**
+     * Calculates the slip signals of every step between the given odometry updates, and the step from the last update of the previous call.
+     * The very first update only sets the starting point, because a step needs a start and an end.
+     *
+     * @param swerveWheelPositions the swerve wheel positions of each odometry update since the last call
+     * @param gyroRotations        the gyro rotations of each odometry update since the last call
+     * @return the slip signals of each step, in order
+     */
+    OdometrySlipSignals[] calculateStepsSignals(SwerveModulePosition[][] swerveWheelPositions, Rotation2d[] gyroRotations) {
+        if (shouldSkipNextOdometryUpdates) {
+            shouldSkipNextOdometryUpdates = false;
+            previousPositions = null;
+            previousGyroRotation = null;
+            return new OdometrySlipSignals[0];
+        }
+
+        final OdometrySlipSignals[] stepsSignals = new OdometrySlipSignals[swerveWheelPositions.length];
         int totalSteps = 0;
 
-        for (int i = 0; i < totalUpdates; i++) {
+        for (int i = 0; i < swerveWheelPositions.length; i++) {
             if (previousPositions != null) {
-                final OdometrySlipSignals signals = calculate(previousPositions, swerveWheelPositions[i], previousGyroRotation, gyroRotations[i]);
-                kinematicResidualsMeters[totalSteps] = signals.kinematicResidualMeters();
-                wheelMinusGyroYawsRadians[totalSteps] = signals.wheelMinusGyroYawRadians();
-                stepLengthsMeters[totalSteps] = signals.stepLengthMeters();
+                stepsSignals[totalSteps] = calculate(previousPositions, swerveWheelPositions[i], previousGyroRotation, gyroRotations[i]);
                 totalSteps++;
             }
 
@@ -53,9 +78,7 @@ public class OdometrySlipCalculator {
             previousGyroRotation = gyroRotations[i];
         }
 
-        Logger.recordOutput("OdometrySlip/KinematicResidualsMeters", Arrays.copyOf(kinematicResidualsMeters, totalSteps));
-        Logger.recordOutput("OdometrySlip/WheelMinusGyroYawsRadians", Arrays.copyOf(wheelMinusGyroYawsRadians, totalSteps));
-        Logger.recordOutput("OdometrySlip/StepLengthsMeters", Arrays.copyOf(stepLengthsMeters, totalSteps));
+        return Arrays.copyOf(stepsSignals, totalSteps);
     }
 
     /**
@@ -74,7 +97,7 @@ public class OdometrySlipCalculator {
      * @param currentGyroRotation  the gyro's rotation at the end of the step
      * @return the slip signals of the step
      */
-    public OdometrySlipSignals calculate(SwerveModulePosition[] previousPositions, SwerveModulePosition[] currentPositions, Rotation2d previousGyroRotation, Rotation2d currentGyroRotation) {
+    OdometrySlipSignals calculate(SwerveModulePosition[] previousPositions, SwerveModulePosition[] currentPositions, Rotation2d previousGyroRotation, Rotation2d currentGyroRotation) {
         final Twist2d wheelsTwist = kinematics.toTwist2d(previousPositions, currentPositions);
         final double gyroYawChangeRadians = currentGyroRotation.minus(previousGyroRotation).getRadians();
 

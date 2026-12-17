@@ -99,6 +99,7 @@ public class RobotPoseEstimator implements AutoCloseable {
 
         swerveDrivePoseEstimator.resetPose(newPose);
         swerveDriveOdometry.resetPose(newPose);
+        odometrySlipCalculator.resetAfterGyroYawChange();
         if (shouldUseRelativeRobotPoseSource)
             relativeRobotPoseSource.resetOffset(newPose);
     }
