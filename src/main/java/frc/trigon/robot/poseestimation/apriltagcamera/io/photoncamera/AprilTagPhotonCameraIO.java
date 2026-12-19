@@ -58,6 +58,8 @@ public class AprilTagPhotonCameraIO extends AprilTagCameraIO {
     private void updateRawTagInputs(AprilTagCameraInputsAutoLogged inputs, List<PhotonPipelineResult> unreadResults) {
         final TagFrameFlattener.FlattenedTagFrames flattenedFrames = TagFrameFlattener.flatten(unreadResults);
         inputs.frameTimestampsSeconds = flattenedFrames.frameTimestampsSeconds();
+        inputs.frameSequenceIDs = flattenedFrames.frameSequenceIDs();
+        inputs.frameSecondsSinceTimeSync = flattenedFrames.frameSecondsSinceTimeSync();
         inputs.tagCountsPerFrame = flattenedFrames.tagCountsPerFrame();
         inputs.frameTagIDs = flattenedFrames.tagIDs();
         inputs.frameTagCornersPixels = flattenedFrames.tagCornersPixels();

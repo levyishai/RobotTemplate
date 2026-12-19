@@ -18,7 +18,8 @@ public class TagFrameFlattener {
 
     /**
      * Flattens pipeline results to arrays, with one entry per frame in the frame arrays, and one entry per tag in the tag arrays.
-     * Tags that do not have exactly 4 detected corners are left out, and so are frames that are left with no tags.
+     * Every frame is kept, including frames with no tags, so a log shows the camera's frame rate and any dropped frames.
+     * Tags that do not have exactly 4 detected corners are left out.
      *
      * @param results the pipeline results, in the order they were received
      * @return the flattened frames
@@ -26,26 +27,29 @@ public class TagFrameFlattener {
     public static FlattenedTagFrames flatten(List<PhotonPipelineResult> results) {
         final int maximumTags = results.stream().mapToInt(result -> result.getTargets().size()).sum();
         final double[] frameTimestampsSeconds = new double[results.size()];
+        final long[] frameSequenceIDs = new long[results.size()];
+        final double[] frameSecondsSinceTimeSync = new double[results.size()];
         final int[] tagCountsPerFrame = new int[results.size()];
         final int[] tagIDs = new int[maximumTags];
         final double[] tagCornersPixels = new double[maximumTags * VALUES_PER_TAG];
-        int frameCount = 0;
         int tagCount = 0;
 
-        for (PhotonPipelineResult result : results) {
+        for (int frameIndex = 0; frameIndex < results.size(); frameIndex++) {
+            final PhotonPipelineResult result = results.get(frameIndex);
             final int addedTags = addTagsWithAllCorners(result.getTargets(), tagIDs, tagCornersPixels, tagCount);
-            if (addedTags == 0)
-                continue;
 
-            frameTimestampsSeconds[frameCount] = result.getTimestampSeconds();
-            tagCountsPerFrame[frameCount] = addedTags;
-            frameCount++;
+            frameTimestampsSeconds[frameIndex] = result.getTimestampSeconds();
+            frameSequenceIDs[frameIndex] = result.metadata.getSequenceID();
+            frameSecondsSinceTimeSync[frameIndex] = result.metadata.timeSinceLastPong / 1e6;
+            tagCountsPerFrame[frameIndex] = addedTags;
             tagCount += addedTags;
         }
 
         return new FlattenedTagFrames(
-                Arrays.copyOf(frameTimestampsSeconds, frameCount),
-                Arrays.copyOf(tagCountsPerFrame, frameCount),
+                frameTimestampsSeconds,
+                frameSequenceIDs,
+                frameSecondsSinceTimeSync,
+                tagCountsPerFrame,
                 Arrays.copyOf(tagIDs, tagCount),
                 Arrays.copyOf(tagCornersPixels, tagCount * VALUES_PER_TAG)
         );
@@ -86,7 +90,7 @@ public class TagFrameFlattener {
         return tagIndex - firstTagIndex;
     }
 
-    public record FlattenedTagFrames(double[] frameTimestampsSeconds, int[] tagCountsPerFrame, int[] tagIDs,
-                                     double[] tagCornersPixels) {
+    public record FlattenedTagFrames(double[] frameTimestampsSeconds, long[] frameSequenceIDs, double[] frameSecondsSinceTimeSync,
+                                     int[] tagCountsPerFrame, int[] tagIDs, double[] tagCornersPixels) {
     }
 }

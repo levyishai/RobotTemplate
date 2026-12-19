@@ -31,9 +31,17 @@ public class AprilTagCameraIO {
         public double[] distancesFromTags = new double[0];
 
         /**
-         * The timestamp of every frame received since the last loop that has at least one tag, in the robot's clock.
+         * The capture timestamp of every frame received since the last loop, including frames with no tags, in the robot's clock.
          */
         public double[] frameTimestampsSeconds = new double[0];
+        /**
+         * The camera's frame number of each frame. It counts up by 1 per frame the camera processed, so a gap means frames were dropped.
+         */
+        public long[] frameSequenceIDs = new long[0];
+        /**
+         * How long before each frame the camera last synced its clock with the robot. A large value means the frame's timestamp may be wrong.
+         */
+        public double[] frameSecondsSinceTimeSync = new double[0];
         /**
          * The number of tags in each frame. The tags of all frames are stored one after the other in {@link #frameTagIDs} and {@link #frameTagCornersPixels}.
          */
