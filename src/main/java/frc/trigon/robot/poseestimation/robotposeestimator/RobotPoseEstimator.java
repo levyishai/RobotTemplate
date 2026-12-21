@@ -129,6 +129,25 @@ public class RobotPoseEstimator implements AutoCloseable {
         return swerveDriveOdometry.getPoseMeters();
     }
 
+    /**
+     * The existing estimator's pose, whichever estimator the robot uses. The april tag cameras check their own solves against it, so
+     * the existing estimator stays independent of the GTSAM localizer and remains a sound fallback.
+     *
+     * @return the existing estimator's pose, relative to the blue alliance's driver station right corner
+     */
+    public Pose2d getExistingEstimatorPose() {
+        return swerveDrivePoseEstimator.getEstimatedPosition();
+    }
+
+    /**
+     * @param timestamp the Rio's FPGA timestamp
+     * @return the existing estimator's pose at the timestamp, whichever estimator the robot uses, or its current pose while it has no
+     * history yet (before the first odometry sample), so the cameras' checks never get null
+     */
+    public Pose2d sampleExistingEstimatorPoseAtTimestamp(double timestamp) {
+        return swerveDrivePoseEstimator.sampleAt(timestamp).orElse(swerveDrivePoseEstimator.getEstimatedPosition());
+    }
+
     public boolean hasUpdateFromCameras() {
         return hasUpdateFromCameras;
     }

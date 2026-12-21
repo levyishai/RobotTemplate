@@ -141,7 +141,7 @@ public class AprilTagCamera {
             return false;
 
         return previousEstimatedRobotPose.getTranslation().getDistance(estimatedRobotPose.getTranslation()) > AprilTagCameraConstants.MAXIMUM_POSE_JUMP_METERS
-                && estimatedRobotPose.getTranslation().getDistance(RobotContainer.ROBOT_POSE_ESTIMATOR.getEstimatedRobotPose().getTranslation()) > AprilTagCameraConstants.MAXIMUM_DISTANCE_FROM_CURRENT_ESTIMATE_METERS;
+                && estimatedRobotPose.getTranslation().getDistance(RobotContainer.ROBOT_POSE_ESTIMATOR.getExistingEstimatorPose().getTranslation()) > AprilTagCameraConstants.MAXIMUM_DISTANCE_FROM_CURRENT_ESTIMATE_METERS;
     }
 
     private void updatePreviousResultInfo() {
@@ -172,7 +172,7 @@ public class AprilTagCamera {
             return bestPose;
 
         final Pose2d alternatePose = cameraPoseToRobotPose(inputs.alternateCameraSolvePNPPose, getLatestResultTimestampSeconds());
-        final Rotation2d robotAngleAtResultTime = RobotContainer.ROBOT_POSE_ESTIMATOR.samplePoseAtTimestamp(getLatestResultTimestampSeconds()).getRotation();
+        final Rotation2d robotAngleAtResultTime = RobotContainer.ROBOT_POSE_ESTIMATOR.sampleExistingEstimatorPoseAtTimestamp(getLatestResultTimestampSeconds()).getRotation();
 
         final double bestAngleDifference = Math.abs(bestPose.getRotation().minus(robotAngleAtResultTime).getRadians());
         final double alternateAngleDifference = Math.abs(alternatePose.getRotation().minus(robotAngleAtResultTime).getRadians());

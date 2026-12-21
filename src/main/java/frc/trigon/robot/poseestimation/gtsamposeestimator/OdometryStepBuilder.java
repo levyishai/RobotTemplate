@@ -24,8 +24,9 @@ import java.util.List;
  *     <li>a collision or airtime: the gyro's horizontal acceleration spikes, or its pitch or roll pass a bound. The uncertainty is then
  *     multiplied for the step and a short time after it.</li>
  * </ul>
- * The step's rotation comes from the gyro, like WPILib's swerve odometry. A step whose wheel and gyro yaw changes disagree wildly (the gyro
- * was set, for example) is dropped, and the localizer bridges the gap.
+ * The step's rotation comes from the gyro, like WPILib's swerve odometry, except on a gyro jump: when the gyro is set (a pose reset sets
+ * it), the step across the jump takes its rotation from the wheels instead, with a larger uncertainty, so the jump never reaches the
+ * localizer as motion. A jump is recognized by a large wheel versus gyro mismatch, a smaller one shortly after {@link #expectGyroJump}.
  */
 public class OdometryStepBuilder {
     private final SwerveDriveKinematics kinematics;
@@ -34,9 +35,10 @@ public class OdometryStepBuilder {
     private Rotation2d previousGyroRotation = null;
     private double previousTimestampSeconds = 0;
     private double collisionEndTimestampSeconds = Double.NEGATIVE_INFINITY;
+    private double expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
     private double latestKinematicResidualMeters = 0, latestYawMismatchRadians = 0;
     private boolean wasCollisionDetected = false;
-    private int droppedStepCount = 0;
+    private int droppedSampleCount = 0, gyroJumpCount = 0;
 
     /**
      * @param moduleLocations the swerve modules' locations relative to the robot's center, in the order of the wheel positions
@@ -48,14 +50,14 @@ public class OdometryStepBuilder {
 
     /**
      * Builds the steps between consecutive samples, including the step from the previous call's last sample. All arrays hold one value
-     * per sample, in time order.
+     * per sample, in time order. A sample whose time does not move forward is skipped, so the next step spans it.
      *
-     * @param wheelPositions             the module positions of each sample
-     * @param gyroRotations              the gyro's yaw at each sample
-     * @param timestampsSeconds          the time of each sample, on the robot clock
-     * @param pitchDegrees               the gyro's pitch at each sample, or an empty array when unknown
-     * @param rollDegrees                the gyro's roll at each sample, or an empty array when unknown
-     * @param horizontalAccelerationsG   the gyro's horizontal acceleration magnitude at each sample, in g, or an empty array when unknown
+     * @param wheelPositions           the module positions of each sample
+     * @param gyroRotations            the gyro's yaw at each sample
+     * @param timestampsSeconds        the time of each sample, on the robot clock
+     * @param pitchDegrees             the gyro's pitch at each sample, or an empty array when unknown
+     * @param rollDegrees              the gyro's roll at each sample, or an empty array when unknown
+     * @param horizontalAccelerationsG the gyro's horizontal acceleration magnitude at each sample, in g, or an empty array when unknown
      * @return the steps, in time order
      */
     public List<OdometryStep> addSamples(SwerveModulePosition[][] wheelPositions, Rotation2d[] gyroRotations, double[] timestampsSeconds,
@@ -67,9 +69,11 @@ public class OdometryStepBuilder {
             if (isCollision(i, pitchDegrees, rollDegrees, horizontalAccelerationsG))
                 collisionEndTimestampSeconds = timestampsSeconds[i] + GTSAMPoseEstimatorConstants.COLLISION_HOLD_SECONDS;
             if (previousWheelPositions != null) {
-                final OdometryStep step = createStep(wheelPositions[i], gyroRotations[i], timestampsSeconds[i]);
-                if (step != null)
-                    steps.add(step);
+                if (!(timestampsSeconds[i] > previousTimestampSeconds)) {
+                    droppedSampleCount++;
+                    continue;
+                }
+                steps.add(createStep(wheelPositions[i], gyroRotations[i], timestampsSeconds[i]));
             }
             previousWheelPositions = wheelPositions[i];
             previousGyroRotation = gyroRotations[i];
@@ -79,11 +83,13 @@ public class OdometryStepBuilder {
     }
 
     /**
-     * Forgets the previous sample, so no step spans a pose reset (which also sets the gyro).
+     * Notes that the gyro is about to be set, as a pose reset does, so the first step with a wheel versus gyro mismatch past a small
+     * bound in the following moments is taken as the jump.
+     *
+     * @param timestampSeconds the time the gyro is set, on the robot clock
      */
-    public void reset() {
-        previousWheelPositions = null;
-        previousGyroRotation = null;
+    public void expectGyroJump(double timestampSeconds) {
+        expectedGyroJumpEndTimestampSeconds = timestampSeconds + GTSAMPoseEstimatorConstants.EXPECTED_GYRO_JUMP_WINDOW_SECONDS;
     }
 
     public double getLatestKinematicResidualMeters() {
@@ -102,41 +108,56 @@ public class OdometryStepBuilder {
     }
 
     /**
-     * @return how many steps were dropped since this builder was created, for a time that did not move forward or a yaw mismatch past
-     * the limit
+     * @return how many samples were skipped since this builder was created, because their time did not move forward
      */
-    public int getDroppedStepCount() {
-        return droppedStepCount;
+    public int getDroppedSampleCount() {
+        return droppedSampleCount;
+    }
+
+    /**
+     * @return how many steps were taken as gyro jumps since this builder was created
+     */
+    public int getGyroJumpCount() {
+        return gyroJumpCount;
     }
 
     private OdometryStep createStep(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
-        if (!(timestampSeconds > previousTimestampSeconds)) {
-            droppedStepCount++;
-            return null;
-        }
-
         final Twist2d wheelTwist = kinematics.toTwist2d(previousWheelPositions, wheelPositions);
         final double gyroYawChangeRadians = MathUtil.angleModulus(gyroRotation.minus(previousGyroRotation).getRadians());
         final double yawMismatchRadians = Math.abs(MathUtil.angleModulus(wheelTwist.dtheta - gyroYawChangeRadians));
         latestKinematicResidualMeters = calculateKinematicResidualMeters(wheelTwist, wheelPositions);
         latestYawMismatchRadians = yawMismatchRadians;
-        if (yawMismatchRadians > GTSAMPoseEstimatorConstants.MAXIMUM_ODOMETRY_YAW_MISMATCH_RADIANS) {
-            droppedStepCount++;
-            return null;
+        final boolean isGyroJump = isGyroJump(yawMismatchRadians, timestampSeconds);
+        if (isGyroJump) {
+            gyroJumpCount++;
+            expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
         }
 
-        final Twist2d twist = new Twist2d(wheelTwist.dx, wheelTwist.dy, gyroYawChangeRadians);
-        final Pose2d endPose = Pose2d.kZero.exp(twist);
-        final Transform3d motion = new Transform3d(Pose3d.kZero, new Pose3d(endPose));
+        final double yawChangeRadians = isGyroJump ? wheelTwist.dtheta : gyroYawChangeRadians;
+        final Pose2d endPose = Pose2d.kZero.exp(new Twist2d(wheelTwist.dx, wheelTwist.dy, yawChangeRadians));
         final boolean isCollision = timestampSeconds <= collisionEndTimestampSeconds;
         wasCollisionDetected |= isCollision;
         return new OdometryStep(
                 previousTimestampSeconds,
                 timestampSeconds,
-                motion,
-                calculateStandardDeviations(endPose.getTranslation().getNorm(), Math.abs(gyroYawChangeRadians), latestKinematicResidualMeters,
-                        yawMismatchRadians, isCollision)
+                new Transform3d(Pose3d.kZero, new Pose3d(endPose)),
+                calculateStandardDeviations(
+                        timestampSeconds - previousTimestampSeconds,
+                        endPose.getTranslation().getNorm(),
+                        Math.abs(yawChangeRadians),
+                        latestKinematicResidualMeters,
+                        isGyroJump ? 0 : yawMismatchRadians,
+                        isGyroJump,
+                        isCollision
+                )
         );
+    }
+
+    private boolean isGyroJump(double yawMismatchRadians, double timestampSeconds) {
+        if (yawMismatchRadians > GTSAMPoseEstimatorConstants.UNEXPECTED_GYRO_JUMP_THRESHOLD_RADIANS)
+            return true;
+        return timestampSeconds <= expectedGyroJumpEndTimestampSeconds &&
+                yawMismatchRadians > GTSAMPoseEstimatorConstants.EXPECTED_GYRO_JUMP_THRESHOLD_RADIANS;
     }
 
     /**
@@ -156,18 +177,25 @@ public class OdometryStepBuilder {
         return Math.sqrt(squaredResidualSum);
     }
 
-    private PoseStandardDeviations calculateStandardDeviations(double stepLengthMeters, double stepRotationRadians, double kinematicResidualMeters,
-                                                               double yawMismatchRadians, boolean isCollision) {
+    /**
+     * The floors grow with the square root of the step's duration, so they add up the same at any odometry rate. The other terms are per
+     * step.
+     */
+    private PoseStandardDeviations calculateStandardDeviations(double durationSeconds, double stepLengthMeters, double stepRotationRadians,
+                                                               double kinematicResidualMeters, double yawMismatchRadians, boolean isGyroJump,
+                                                               boolean isCollision) {
         final double factor = isCollision ? GTSAMPoseEstimatorConstants.COLLISION_STANDARD_DEVIATION_FACTOR : 1;
+        final double squareRootOfDuration = Math.sqrt(durationSeconds);
         final double translationStandardDeviationMeters = factor * (
-                GTSAMPoseEstimatorConstants.ODOMETRY_TRANSLATION_STANDARD_DEVIATION_FLOOR_METERS +
+                GTSAMPoseEstimatorConstants.ODOMETRY_TRANSLATION_STANDARD_DEVIATION_FLOOR_METERS_PER_SQUARE_ROOT_SECOND * squareRootOfDuration +
                         GTSAMPoseEstimatorConstants.ODOMETRY_TRANSLATION_STANDARD_DEVIATION_PER_METER * stepLengthMeters +
                         GTSAMPoseEstimatorConstants.ODOMETRY_KINEMATIC_RESIDUAL_GAIN * kinematicResidualMeters +
                         GTSAMPoseEstimatorConstants.ODOMETRY_YAW_MISMATCH_GAIN_METERS_PER_RADIAN * yawMismatchRadians
         );
         final double rotationStandardDeviationRadians = factor * (
-                GTSAMPoseEstimatorConstants.ODOMETRY_ROTATION_STANDARD_DEVIATION_FLOOR_RADIANS +
-                        GTSAMPoseEstimatorConstants.ODOMETRY_ROTATION_STANDARD_DEVIATION_PER_RADIAN * stepRotationRadians
+                GTSAMPoseEstimatorConstants.ODOMETRY_ROTATION_STANDARD_DEVIATION_FLOOR_RADIANS_PER_SQUARE_ROOT_SECOND * squareRootOfDuration +
+                        GTSAMPoseEstimatorConstants.ODOMETRY_ROTATION_STANDARD_DEVIATION_PER_RADIAN * stepRotationRadians +
+                        (isGyroJump ? GTSAMPoseEstimatorConstants.GYRO_JUMP_ROTATION_STANDARD_DEVIATION_RADIANS : 0)
         );
         return new PoseStandardDeviations(
                 translationStandardDeviationMeters,

@@ -31,14 +31,17 @@ import frc.trigon.lib.hardware.phoenix6.pigeon2.Pigeon2Signal;
 import frc.trigon.robot.RobotContainer;
 import frc.trigon.robot.constants.FieldConstants;
 import frc.trigon.robot.poseestimation.apriltagcamera.AprilTagCamera;
+import frc.trigon.robot.poseestimation.apriltagcamera.AprilTagCameraIO;
 import frc.trigon.robot.poseestimation.robotposeestimator.RobotPoseEstimatorConstants;
 import frc.trigon.robot.subsystems.swerve.SwerveConstants;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Runs the GTSAM localizer next to the existing pose estimator, and decides each cycle which of the two poses the robot uses.
@@ -71,6 +74,10 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private boolean isUsingGTSAM = false;
     private double lastCovarianceLogTimeSeconds = Double.NEGATIVE_INFINITY;
     private EstimationReport latestEstimationReport = null;
+    private final Map<Integer, double[]> configuredCalibrations = new TreeMap<>();
+    private PoseReset resetInSubmittedBatch = null;
+    private byte[] decodedResultMessage = null;
+    private String hashedMapText = null, mapHash = "";
 
     private GTSAMPoseEstimator() {
         this.isEnabled = false;
@@ -141,11 +148,14 @@ public class GTSAMPoseEstimator implements AutoCloseable {
             firstCycleTimeSeconds = cycleTimeSeconds;
         addCameraInputs();
         if (config == null && shouldStart(cycleTimeSeconds))
-            startLocalizer();
+            startLocalizer(existingEstimatorPose);
+        else if (config != null && hasNewCameraCalibration())
+            restartWithNewCameraCalibrations();
 
         gtsamPoseEstimatorIO.updateInputs(inputs);
         Logger.processInputs(GTSAMPoseEstimatorConstants.LOGGING_PATH + "Inputs", inputs);
-        latestResult = inputs.latestResultMessage.length == 0 ? null : WireFormat.decodeResult(inputs.latestResultMessage);
+        latestResult = decodeResult(inputs.latestResultMessage);
+        resendResetOfDroppedBatch();
         latestDecision = fallbackPolicy.update(shouldUseGTSAM.get(), createRunnerStatus());
         if (latestDecision.shouldRestart() && config != null) {
             gtsamPoseEstimatorIO.start(config);
@@ -167,7 +177,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         if (!isEnabled)
             return;
 
-        odometryStepBuilder.reset();
+        odometryStepBuilder.expectGyroJump(getResetTimeSeconds());
         addReset(newPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
     }
 
@@ -255,9 +265,72 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         return true;
     }
 
-    private void startLocalizer() {
+    /**
+     * Starts the localizer. A reset made before the start is stamped with its own time, which may be older than the localizer can use,
+     * so it is replaced by one from the existing estimator, which has tracked the robot since that reset.
+     */
+    private void startLocalizer(Pose2d existingEstimatorPose) {
         config = createConfig();
         gtsamPoseEstimatorIO.start(config);
+        if (newestReset != null)
+            addReset(existingEstimatorPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
+    }
+
+    /**
+     * @return whether a camera reported a calibration the running localizer does not have: a camera that connected late, or one whose
+     * calibration changed. A camera whose calibration disappears (disconnected) keeps the one it had.
+     */
+    private boolean hasNewCameraCalibration() {
+        for (int cameraID = 0; cameraID < aprilTagCameras.length; cameraID++) {
+            final AprilTagCameraIO.AprilTagCameraInputs cameraInputs = aprilTagCameras[cameraID].getInputs();
+            if (CameraInputsConverter.hasCalibration(cameraInputs) &&
+                    !Arrays.equals(configuredCalibrations.get(cameraID), getCalibration(cameraInputs)))
+                return true;
+        }
+        return false;
+    }
+
+    /**
+     * Restarts the localizer with the new calibrations, from its own newest pose when it has one.
+     */
+    private void restartWithNewCameraCalibrations() {
+        final Pose2d currentPose = gtsamPose;
+        config = createConfig();
+        gtsamPoseEstimatorIO.start(config);
+        if (currentPose != null)
+            addReset(currentPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
+    }
+
+    private double[] getCalibration(AprilTagCameraIO.AprilTagCameraInputs cameraInputs) {
+        final double[] calibration = Arrays.copyOf(cameraInputs.cameraMatrix, cameraInputs.cameraMatrix.length + cameraInputs.distortionCoefficients.length);
+        System.arraycopy(cameraInputs.distortionCoefficients, 0, calibration, cameraInputs.cameraMatrix.length, cameraInputs.distortionCoefficients.length);
+        return calibration;
+    }
+
+    private GTSAMLocalizerResult decodeResult(byte[] resultMessage) {
+        if (resultMessage.length == 0)
+            return null;
+        if (resultMessage == decodedResultMessage)
+            return latestResult;
+        decodedResultMessage = resultMessage;
+        try {
+            return WireFormat.decodeResult(resultMessage);
+        } catch (RuntimeException exception) {
+            Logger.recordOutput(GTSAMPoseEstimatorConstants.LOGGING_PATH + "ResultDecodingError", exception.toString());
+            return null;
+        }
+    }
+
+    /**
+     * The runner reports a batch it dropped (its queue was full) in the next cycle's inputs. A reset in that batch never reached the
+     * localizer, so it goes into this cycle's batch again.
+     */
+    private void resendResetOfDroppedBatch() {
+        if (inputs.wasBatchDropped && resetInSubmittedBatch != null) {
+            getBatch().addReset(resetInSubmittedBatch);
+            poseProvider.addReset(cycleID, resetInSubmittedBatch);
+        }
+        resetInSubmittedBatch = null;
     }
 
     private GTSAMLocalizerConfig createConfig() {
@@ -269,11 +342,14 @@ public class GTSAMPoseEstimator implements AutoCloseable {
 
         for (int cameraID = 0; cameraID < aprilTagCameras.length; cameraID++) {
             final AprilTagCamera aprilTagCamera = aprilTagCameras[cameraID];
-            if (!CameraInputsConverter.hasCalibration(aprilTagCamera.getInputs()))
+            if (CameraInputsConverter.hasCalibration(aprilTagCamera.getInputs()))
+                configuredCalibrations.put(cameraID, getCalibration(aprilTagCamera.getInputs()));
+            final double[] calibration = configuredCalibrations.get(cameraID);
+            if (calibration == null)
                 continue;
             final CameraConfig cameraConfig = new CameraConfig();
             cameraConfig.robotToCamera = aprilTagCamera.getDynamicCameraTransform().get3dRobotCenterToCamera(0);
-            cameraConfig.setIntrinsics(aprilTagCamera.getInputs().cameraMatrix, aprilTagCamera.getInputs().distortionCoefficients);
+            cameraConfig.setIntrinsics(Arrays.copyOfRange(calibration, 0, 9), Arrays.copyOfRange(calibration, 9, 17));
             cameraConfig.pixelStandardDeviation = GTSAMPoseEstimatorConstants.PIXEL_STANDARD_DEVIATION;
             newConfig.cameras.put(cameraID, cameraConfig);
         }
@@ -290,6 +366,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         cycleID++;
         if (config != null) {
             gtsamPoseEstimatorIO.submit(closedBatch);
+            resetInSubmittedBatch = closedBatch.getResets().isEmpty() ? null : closedBatch.getResets().get(closedBatch.getResets().size() - 1);
             newestReset = null;
         } else if (newestReset != null) {
             getBatch().addReset(newestReset);
@@ -297,11 +374,21 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         }
     }
 
+    /**
+     * Adds a reset to the cycle's batch, stamped with the newest odometry time, since the pose it sets is the robot's pose at the newest
+     * odometry sample. The robot's pose takes it at once, so code that resets and then reads the pose gets the new one.
+     */
     private void addReset(Pose2d pose, PoseStandardDeviations standardDeviations) {
-        final PoseReset reset = new PoseReset(getCurrentTimeSeconds(), new Pose3d(pose), standardDeviations);
+        final PoseReset reset = new PoseReset(getResetTimeSeconds(), new Pose3d(pose), standardDeviations);
         getBatch().addReset(reset);
         poseProvider.addReset(cycleID, reset);
         newestReset = reset;
+        if (isUsingGTSAM)
+            gtsamPose = pose;
+    }
+
+    private double getResetTimeSeconds() {
+        return poseProvider.getNewestOdometryTimeSeconds().orElse(getCurrentTimeSeconds());
     }
 
     private CycleBatch getBatch() {
@@ -329,11 +416,21 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     }
 
     private FaultCode parseFaultCode(String faultCodeName) {
+        if (faultCodeName == null)
+            return FaultCode.UNEXPECTED_EXCEPTION;
         try {
             return FaultCode.valueOf(faultCodeName);
         } catch (IllegalArgumentException exception) {
             return FaultCode.UNEXPECTED_EXCEPTION;
         }
+    }
+
+    private String getMapHash() {
+        if (!inputs.mapText.equals(hashedMapText)) {
+            hashedMapText = inputs.mapText;
+            mapHash = GTSAMLocalizer.calculateMapHash(hashedMapText);
+        }
+        return mapHash;
     }
 
     private double[] getGyroThreadedSignal(Pigeon2Signal signal) {
@@ -360,12 +457,15 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         Logger.recordOutput(path + "FallbackReason", latestDecision.reason().name());
         Logger.recordOutput(path + "RestartCount", fallbackPolicy.getRestartCount());
         Logger.recordOutput(path + "IsWaitingForCameraCalibration", config == null);
+        Logger.recordOutput(path + "ConfiguredCameraIDs", configuredCalibrations.keySet().stream().mapToInt(Integer::intValue).toArray());
         Logger.recordOutput(path + "LibraryVersion", GTSAMLocalizerVersion.VERSION);
-        Logger.recordOutput(path + "MapHash", GTSAMLocalizer.calculateMapHash(inputs.mapText));
+        Logger.recordOutput(path + "MapHash", getMapHash());
         Logger.recordOutput(path + "OdometryQuality/KinematicResidualMeters", odometryStepBuilder.getLatestKinematicResidualMeters());
         Logger.recordOutput(path + "OdometryQuality/YawMismatchRadians", odometryStepBuilder.getLatestYawMismatchRadians());
         Logger.recordOutput(path + "OdometryQuality/IsCollisionDetected", odometryStepBuilder.wasCollisionDetected());
-        Logger.recordOutput(path + "OdometryQuality/DroppedStepCount", odometryStepBuilder.getDroppedStepCount());
+        Logger.recordOutput(path + "OdometryQuality/DroppedSampleCount", odometryStepBuilder.getDroppedSampleCount());
+        Logger.recordOutput(path + "OdometryQuality/GyroJumpCount", odometryStepBuilder.getGyroJumpCount());
+        Logger.recordOutput(path + "HasPose", gtsamPose != null);
         if (gtsamPose != null) {
             Logger.recordOutput(path + "Pose", gtsamPose);
             Logger.recordOutput(path + "DistanceFromExistingEstimatorMeters", gtsamPose.getTranslation().getDistance(existingEstimatorPose.getTranslation()));

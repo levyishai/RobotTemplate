@@ -163,7 +163,7 @@ public class AprilTagPhotonCameraIO extends AprilTagCameraIO {
         final double resultTimestamp = result.getTimestampSeconds();
         final Transform3d robotCenterToCamera = dynamicCameraTransform.get3dRobotCenterToCamera(resultTimestamp);
         Pose3d fieldToRobotGuess = bestCameraSolvePNPPose.transformBy(robotCenterToCamera.inverse());
-        final Rotation2d robotYawAtTimestamp = RobotContainer.ROBOT_POSE_ESTIMATOR.samplePoseAtTimestamp(resultTimestamp).getRotation();
+        final Rotation2d robotYawAtTimestamp = RobotContainer.ROBOT_POSE_ESTIMATOR.sampleExistingEstimatorPoseAtTimestamp(resultTimestamp).getRotation();
 
         if (!AprilTagCameraConstants.CONSTRAINED_SOLVE_PNP_PARAMS.headingFree()) {
             fieldToRobotGuess = new Pose3d(

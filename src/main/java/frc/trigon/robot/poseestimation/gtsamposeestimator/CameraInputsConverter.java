@@ -67,7 +67,15 @@ public class CameraInputsConverter {
 
         final double timeSeconds = inputs.latestResultTimestampSeconds;
         final Pose3d fieldToRobot = dynamicCameraTransform.calculate3dRobotPose(inputs.bestCameraSolvePNPPose, timeSeconds);
-        return Optional.of(new PoseCandidate(cameraID, timeSeconds, fieldToRobot, inputs.poseAmbiguity, inputs.visibleTagIDs.length));
+        return Optional.of(new PoseCandidate(cameraID, timeSeconds, fieldToRobot, inputs.poseAmbiguity, calculateSolveTagCount(inputs)));
+    }
+
+    /**
+     * The camera IO reports an ambiguity of 0 only for a multi-tag solve; otherwise the solve came from its best tag alone, whatever the
+     * number of visible tags, and must count as single-tag so the localizer checks its ambiguity.
+     */
+    private static int calculateSolveTagCount(AprilTagCameraIO.AprilTagCameraInputs inputs) {
+        return inputs.poseAmbiguity == 0 ? inputs.visibleTagIDs.length : 1;
     }
 
     /**

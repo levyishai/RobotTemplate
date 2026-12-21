@@ -118,6 +118,21 @@ class CameraInputsConverterTest {
         assertEquals(0.5, candidate.get().fieldToRobot().getRotation().getZ(), 1e-9);
     }
 
+    /**
+     * Without a multi-tag solve the camera's pose comes from its best tag alone, so the candidate counts one tag, and the localizer then
+     * checks its ambiguity, however many tags were visible.
+     */
+    @Test
+    void singleTagSolveCountsOneTagEvenWithMoreVisible() {
+        final AprilTagCameraIO.AprilTagCameraInputs inputs = new AprilTagCameraIO.AprilTagCameraInputs();
+        inputs.hasResult = true;
+        inputs.bestCameraSolvePNPPose = new Pose3d();
+        inputs.poseAmbiguity = 0.2;
+        inputs.visibleTagIDs = new int[]{4, 5, 6};
+
+        assertEquals(1, CameraInputsConverter.createPoseCandidate(0, inputs, STATIC_TRANSFORM).orElseThrow().tagCount());
+    }
+
     @Test
     void noSolveGivesNoCandidate() {
         assertFalse(CameraInputsConverter.createPoseCandidate(0, new AprilTagCameraIO.AprilTagCameraInputs(), STATIC_TRANSFORM).isPresent());

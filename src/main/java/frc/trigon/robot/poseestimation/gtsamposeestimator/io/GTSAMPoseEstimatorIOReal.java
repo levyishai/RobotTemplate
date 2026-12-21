@@ -98,8 +98,10 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     }
 
     private String readMapText() {
-        if (!Files.exists(mapFilePath))
+        if (!Files.exists(mapFilePath)) {
+            warnings = new String[]{"There is no map file at " + mapFilePath + ", so the field layout is used"};
             return "";
+        }
         try {
             return Files.readString(mapFilePath);
         } catch (IOException exception) {

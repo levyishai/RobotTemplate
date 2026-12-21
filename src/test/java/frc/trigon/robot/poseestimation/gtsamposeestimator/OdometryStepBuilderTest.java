@@ -20,8 +20,9 @@ class OdometryStepBuilderTest {
     };
     private static final double[] NO_SIGNAL = new double[0];
     private static final double STRAIGHT_STEP_METERS = 0.02;
+    private static final double STEP_SECONDS = 0.02;
     private static final double STRAIGHT_STEP_STANDARD_DEVIATION_METERS =
-            GTSAMPoseEstimatorConstants.ODOMETRY_TRANSLATION_STANDARD_DEVIATION_FLOOR_METERS +
+            GTSAMPoseEstimatorConstants.ODOMETRY_TRANSLATION_STANDARD_DEVIATION_FLOOR_METERS_PER_SQUARE_ROOT_SECOND * Math.sqrt(STEP_SECONDS) +
                     GTSAMPoseEstimatorConstants.ODOMETRY_TRANSLATION_STANDARD_DEVIATION_PER_METER * STRAIGHT_STEP_METERS;
 
     private static SwerveModulePosition[] createModulePositions(double[] distancesMeters, Rotation2d[] angles) {
@@ -117,28 +118,63 @@ class OdometryStepBuilderTest {
                 steps.get(0).standardDeviations().x(), 1e-6, "the turning step's chord is slightly shorter than the wheels' 2 cm");
     }
 
+    /**
+     * A jump past the unexpected threshold (the gyro was set) takes its rotation from the wheels, so it never reaches the localizer.
+     */
     @Test
-    void gyroJumpDropsTheStep() {
+    void largeGyroJumpTakesTheWheelsRotation() {
         final OdometryStepBuilder builder = new OdometryStepBuilder(MODULE_LOCATIONS);
 
         final List<OdometryStep> steps = builder.addSamples(
                 new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.fromDegrees(90)}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.fromDegrees(90)}, new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
-        assertTrue(steps.isEmpty());
-        assertEquals(1, builder.getDroppedStepCount());
+        assertEquals(1, steps.size());
+        assertEquals(0, steps.get(0).motion().getRotation().getZ(), 1e-9);
+        assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-9);
+        assertTrue(steps.get(0).standardDeviations().yaw() >= GTSAMPoseEstimatorConstants.GYRO_JUMP_ROTATION_STANDARD_DEVIATION_RADIANS);
+        assertEquals(1, builder.getGyroJumpCount());
     }
 
+    /**
+     * After a pose reset sets the gyro, a jump too small for the unexpected threshold, landing in the middle of a batch, is still taken
+     * from the wheels. Without the reset, the same mismatch counts as wheel slip and keeps the gyro's rotation.
+     */
     @Test
-    void timeThatDoesNotMoveForwardDropsTheStep() {
+    void smallGyroJumpAfterAResetTakesTheWheelsRotation() {
+        final SwerveModulePosition[][] positions = {createStraightPositions(0), createStraightPositions(0.004), createStraightPositions(0.008)};
+        final Rotation2d[] gyroRotations = {Rotation2d.kZero, Rotation2d.kZero, Rotation2d.fromDegrees(10)};
+        final double[] timestamps = {1.0, 1.004, 1.008};
+
+        final OdometryStepBuilder resetBuilder = new OdometryStepBuilder(MODULE_LOCATIONS);
+        resetBuilder.expectGyroJump(1.0);
+        final List<OdometryStep> resetSteps = resetBuilder.addSamples(positions, gyroRotations, timestamps, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+        final OdometryStepBuilder plainBuilder = new OdometryStepBuilder(MODULE_LOCATIONS);
+        final List<OdometryStep> plainSteps = plainBuilder.addSamples(positions, gyroRotations, timestamps, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+
+        assertEquals(2, resetSteps.size());
+        assertEquals(0, resetSteps.get(1).motion().getRotation().getZ(), 1e-9);
+        assertEquals(1, resetBuilder.getGyroJumpCount());
+        assertEquals(Math.toRadians(10), plainSteps.get(1).motion().getRotation().getZ(), 1e-9);
+        assertEquals(0, plainBuilder.getGyroJumpCount());
+    }
+
+    /**
+     * A sample whose time does not move forward is skipped, and the next step spans it, so no wheel motion is lost.
+     */
+    @Test
+    void sampleWhoseTimeDoesNotMoveForwardIsSpannedByTheNextStep() {
         final OdometryStepBuilder builder = new OdometryStepBuilder(MODULE_LOCATIONS);
 
         final List<OdometryStep> steps = builder.addSamples(
-                new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero}, new double[]{0.02, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(0.01), createStraightPositions(0.02)},
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero}, new double[]{0, 0, STEP_SECONDS},
+                NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
-        assertTrue(steps.isEmpty());
-        assertEquals(1, builder.getDroppedStepCount());
+        assertEquals(1, steps.size());
+        assertEquals(0.02, steps.get(0).motion().getX(), 1e-12);
+        assertEquals(0, steps.get(0).startTimeSeconds(), 1e-12);
+        assertEquals(1, builder.getDroppedSampleCount());
     }
 
     /**
@@ -177,15 +213,15 @@ class OdometryStepBuilderTest {
     }
 
     @Test
-    void stepsContinueAcrossCallsUntilAReset() {
+    void stepsContinueAcrossCalls() {
         final OdometryStepBuilder builder = new OdometryStepBuilder(MODULE_LOCATIONS);
         final SwerveModulePosition[][] firstSample = {createStraightPositions(0)};
         final SwerveModulePosition[][] secondSample = {createStraightPositions(STRAIGHT_STEP_METERS)};
 
         assertTrue(builder.addSamples(firstSample, new Rotation2d[]{Rotation2d.kZero}, new double[]{0}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).isEmpty());
-        assertEquals(1, builder.addSamples(secondSample, new Rotation2d[]{Rotation2d.kZero}, new double[]{0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).size());
-
-        builder.reset();
-        assertTrue(builder.addSamples(firstSample, new Rotation2d[]{Rotation2d.kZero}, new double[]{0.04}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).isEmpty());
+        final List<OdometryStep> steps = builder.addSamples(secondSample, new Rotation2d[]{Rotation2d.kZero}, new double[]{STEP_SECONDS},
+                NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+        assertEquals(1, steps.size());
+        assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-12);
     }
 }
