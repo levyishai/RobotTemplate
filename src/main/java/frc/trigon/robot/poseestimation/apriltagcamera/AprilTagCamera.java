@@ -105,6 +105,17 @@ public class AprilTagCamera {
         return currentStandardDeviations;
     }
 
+    /**
+     * @return the camera's logged inputs from its latest update, including every frame's raw tag corners and the camera's calibration
+     */
+    public AprilTagCameraIO.AprilTagCameraInputs getInputs() {
+        return inputs;
+    }
+
+    public DynamicCameraTransform getDynamicCameraTransform() {
+        return dynamicCameraTransform;
+    }
+
     private StandardDeviations calculateStandardDeviations(Pose2d estimatedRobotPose) {
         final double averageDistanceFromTags = calculateAverageDistanceFromTags();
         double translationStandardDeviation = calculateStandardDeviation(standardDeviations.translationStandardDeviation(), averageDistanceFromTags, inputs.visibleTagIDs.length);

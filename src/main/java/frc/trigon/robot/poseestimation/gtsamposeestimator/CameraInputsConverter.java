@@ -1,0 +1,96 @@
+package frc.trigon.robot.poseestimation.gtsamposeestimator;
+
+import com.levyishai.gtsamlocalizer.PoseCandidate;
+import com.levyishai.gtsamlocalizer.TagFrame;
+import com.levyishai.gtsamlocalizer.TagObservation;
+import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Transform3d;
+import frc.trigon.lib.utilities.DynamicCameraTransform;
+import frc.trigon.robot.poseestimation.apriltagcamera.AprilTagCameraIO;
+import frc.trigon.robot.poseestimation.apriltagcamera.io.photoncamera.TagFrameFlattener;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Converts an AprilTag camera's logged inputs into the GTSAM localizer's inputs: its frames, rebuilt from the flat arrays
+ * {@link TagFrameFlattener} logs, and the camera's own pose solve as a candidate the localizer may reinitialize from.
+ */
+public class CameraInputsConverter {
+    /**
+     * Rebuilds the frames a camera logged this cycle. Frames without tags carry nothing for the localizer and are left out.
+     *
+     * @param cameraID               the camera's ID in the localizer's config
+     * @param inputs                 the camera's logged inputs
+     * @param dynamicCameraTransform the camera's transform from the robot's center, which gives a frame its own mount only when the camera
+     *                               moves
+     * @return the frames, in the order they were captured
+     */
+    public static List<TagFrame> createTagFrames(int cameraID, AprilTagCameraIO.AprilTagCameraInputs inputs,
+                                                 DynamicCameraTransform dynamicCameraTransform) {
+        final List<TagFrame> frames = new ArrayList<>();
+        final Transform3d staticRobotToCamera = dynamicCameraTransform.get3dRobotCenterToCamera(0);
+        int firstTagIndex = 0;
+
+        for (int frameIndex = 0; frameIndex < inputs.tagCountsPerFrame.length; frameIndex++) {
+            final int tagCount = inputs.tagCountsPerFrame[frameIndex];
+            if (tagCount > 0 && frameIndex < inputs.frameTimestampsSeconds.length && hasTags(inputs, firstTagIndex, tagCount)) {
+                final double captureTimeSeconds = inputs.frameTimestampsSeconds[frameIndex];
+                final Transform3d robotToCamera = dynamicCameraTransform.get3dRobotCenterToCamera(captureTimeSeconds);
+                frames.add(new TagFrame(
+                        cameraID,
+                        captureTimeSeconds,
+                        createTagObservations(inputs, firstTagIndex, tagCount),
+                        robotToCamera.equals(staticRobotToCamera) ? null : robotToCamera
+                ));
+            }
+            firstTagIndex += tagCount;
+        }
+        return frames;
+    }
+
+    /**
+     * Creates a pose candidate from the camera's own solve of its newest frame, which the localizer uses only to reinitialize when it is
+     * lost or asked to.
+     *
+     * @param cameraID               the camera's ID in the localizer's config
+     * @param inputs                 the camera's logged inputs
+     * @param dynamicCameraTransform the camera's transform from the robot's center
+     * @return the candidate, or nothing without a solve this cycle
+     */
+    public static Optional<PoseCandidate> createPoseCandidate(int cameraID, AprilTagCameraIO.AprilTagCameraInputs inputs,
+                                                              DynamicCameraTransform dynamicCameraTransform) {
+        if (!inputs.hasResult || inputs.bestCameraSolvePNPPose == null || inputs.visibleTagIDs.length == 0)
+            return Optional.empty();
+
+        final double timeSeconds = inputs.latestResultTimestampSeconds;
+        final Pose3d fieldToRobot = dynamicCameraTransform.calculate3dRobotPose(inputs.bestCameraSolvePNPPose, timeSeconds);
+        return Optional.of(new PoseCandidate(cameraID, timeSeconds, fieldToRobot, inputs.poseAmbiguity, inputs.visibleTagIDs.length));
+    }
+
+    /**
+     * @return whether a camera has reported its calibration, which the localizer needs before it can use the camera
+     */
+    public static boolean hasCalibration(AprilTagCameraIO.AprilTagCameraInputs inputs) {
+        return inputs.cameraMatrix.length == 9 && inputs.distortionCoefficients.length == 8;
+    }
+
+    private static boolean hasTags(AprilTagCameraIO.AprilTagCameraInputs inputs, int firstTagIndex, int tagCount) {
+        final int endTagIndex = firstTagIndex + tagCount;
+        return endTagIndex <= inputs.frameTagIDs.length && endTagIndex * TagFrameFlattener.VALUES_PER_TAG <= inputs.frameTagCornersPixels.length;
+    }
+
+    private static List<TagObservation> createTagObservations(AprilTagCameraIO.AprilTagCameraInputs inputs, int firstTagIndex, int tagCount) {
+        final List<TagObservation> observations = new ArrayList<>(tagCount);
+        for (int tagIndex = firstTagIndex; tagIndex < firstTagIndex + tagCount; tagIndex++) {
+            final int firstValueIndex = tagIndex * TagFrameFlattener.VALUES_PER_TAG;
+            observations.add(new TagObservation(
+                    inputs.frameTagIDs[tagIndex],
+                    Arrays.copyOfRange(inputs.frameTagCornersPixels, firstValueIndex, firstValueIndex + TagFrameFlattener.VALUES_PER_TAG)
+            ));
+        }
+        return observations;
+    }
+}

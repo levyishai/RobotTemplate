@@ -2,6 +2,10 @@ package frc.trigon.robot.poseestimation.robotposeestimator;
 
 public class RobotPoseEstimatorConstants {
     public static final double ODOMETRY_FREQUENCY_HERTZ = 250;
+    /**
+     * Whether the GTSAM localizer runs next to the existing estimator. When false, the robot behaves exactly as without it.
+     */
+    public static final boolean GTSAM_LOCALIZER_ENABLED = true;
 
     static final StandardDeviations ODOMETRY_STANDARD_DEVIATIONS = new StandardDeviations(0.003, 0.0002);
     static final double

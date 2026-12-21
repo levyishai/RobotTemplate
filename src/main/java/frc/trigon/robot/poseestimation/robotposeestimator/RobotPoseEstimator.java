@@ -17,6 +17,7 @@ import frc.trigon.lib.utilities.flippable.Flippable;
 import frc.trigon.robot.RobotContainer;
 import frc.trigon.robot.constants.FieldConstants;
 import frc.trigon.robot.poseestimation.apriltagcamera.AprilTagCamera;
+import frc.trigon.robot.poseestimation.gtsamposeestimator.GTSAMPoseEstimator;
 import frc.trigon.robot.poseestimation.relativerobotposesource.RelativeRobotPoseSource;
 import frc.trigon.robot.poseestimation.relativerobotposesource.RelativeRobotPoseSourceConstants;
 import frc.trigon.robot.subsystems.swerve.SwerveConstants;
@@ -36,6 +37,7 @@ public class RobotPoseEstimator implements AutoCloseable {
     private final AprilTagCamera[] aprilTagCameras;
     private final RelativeRobotPoseSource relativeRobotPoseSource;
     private final boolean shouldUseRelativeRobotPoseSource;
+    private final GTSAMPoseEstimator gtsamPoseEstimator;
     private boolean hasUpdateFromCameras = false;
 
     /**
@@ -49,6 +51,7 @@ public class RobotPoseEstimator implements AutoCloseable {
         this.aprilTagCameras = aprilTagCameras;
         this.relativeRobotPoseSource = relativeRobotPoseSource;
         this.shouldUseRelativeRobotPoseSource = true;
+        this.gtsamPoseEstimator = GTSAMPoseEstimator.create(aprilTagCameras);
 
         initializeFieldWidget();
     }
@@ -63,6 +66,7 @@ public class RobotPoseEstimator implements AutoCloseable {
         this.aprilTagCameras = aprilTagCameras;
         this.relativeRobotPoseSource = null;
         this.shouldUseRelativeRobotPoseSource = false;
+        this.gtsamPoseEstimator = GTSAMPoseEstimator.create(aprilTagCameras);
 
         initializeFieldWidget();
     }
@@ -70,6 +74,7 @@ public class RobotPoseEstimator implements AutoCloseable {
     @Override
     public void close() {
         field.close();
+        gtsamPoseEstimator.close();
     }
 
     public void periodic() {
@@ -77,12 +82,14 @@ public class RobotPoseEstimator implements AutoCloseable {
             updateFromRelativeRobotPoseSource();
         else
             updateFromAprilTagCameras();
+        gtsamPoseEstimator.update(swerveDrivePoseEstimator.getEstimatedPosition());
 
         field.setRobotPose(getEstimatedRobotPose());
     }
 
     public void resetHeading() {
         final Rotation2d resetRotation = Flippable.isRedAlliance() ? Rotation2d.k180deg : Rotation2d.kZero;
+        gtsamPoseEstimator.resetHeading(resetRotation, getEstimatedRobotPose());
         swerveDrivePoseEstimator.resetRotation(resetRotation);
         swerveDriveOdometry.resetPose(new Pose2d(getEstimatedRobotPose().getTranslation(), resetRotation));
     }
@@ -97,6 +104,7 @@ public class RobotPoseEstimator implements AutoCloseable {
 
         swerveDrivePoseEstimator.resetPose(newPose);
         swerveDriveOdometry.resetPose(newPose);
+        gtsamPoseEstimator.resetPose(newPose);
         if (shouldUseRelativeRobotPoseSource)
             relativeRobotPoseSource.resetOffset(newPose);
     }
@@ -110,7 +118,7 @@ public class RobotPoseEstimator implements AutoCloseable {
      */
     @AutoLogOutput(key = "Poses/Robot/PoseEstimator/EstimatedRobotPose")
     public Pose2d getEstimatedRobotPose() {
-        return swerveDrivePoseEstimator.getEstimatedPosition();
+        return gtsamPoseEstimator.getEstimatedRobotPose(swerveDrivePoseEstimator.getEstimatedPosition());
     }
 
     /**
@@ -138,6 +146,7 @@ public class RobotPoseEstimator implements AutoCloseable {
             swerveDrivePoseEstimator.updateWithTime(timestamps[i], gyroRotations[i], swerveWheelPositions[i]);
             swerveDriveOdometry.update(gyroRotations[i], swerveWheelPositions[i]);
         }
+        gtsamPoseEstimator.updateOdometry(swerveWheelPositions, gyroRotations, timestamps);
     }
 
     /**
@@ -148,7 +157,7 @@ public class RobotPoseEstimator implements AutoCloseable {
      * @return the robot's estimated pose at the timestamp
      */
     public Pose2d samplePoseAtTimestamp(double timestamp) {
-        return swerveDrivePoseEstimator.sampleAt(timestamp).orElse(null);
+        return gtsamPoseEstimator.samplePoseAtTimestamp(timestamp, swerveDrivePoseEstimator.sampleAt(timestamp).orElse(null));
     }
 
     /**

@@ -88,6 +88,14 @@ public class Swerve extends MotorSubsystem {
         return Rotation2d.fromDegrees(SwerveConstants.GYRO.getSignal(Pigeon2Signal.YAW));
     }
 
+    /**
+     * @param signal the gyro signal, which must be registered as threaded
+     * @return the signal's samples since the last update, at the odometry frequency, aligned with the odometry samples
+     */
+    public double[] getThreadedGyroSignal(Pigeon2Signal signal) {
+        return gyro.getThreadedSignal(signal);
+    }
+
     public Translation2d getFieldRelativeVelocity() {
         final ChassisSpeeds chassisSpeeds = getFieldRelativeChassisSpeeds();
         return new Translation2d(chassisSpeeds.vxMetersPerSecond, chassisSpeeds.vyMetersPerSecond);
