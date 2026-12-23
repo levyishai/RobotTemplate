@@ -1,6 +1,6 @@
 package frc.trigon.robot.poseestimation.gtsamposeestimator.io;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
@@ -47,7 +47,7 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     }
 
     @Override
-    protected void submit(CycleBatch batch) {
+    protected void submit(GTSAMCycleBatch batch) {
         latestSubmitReport = runner.submit(batch);
     }
 

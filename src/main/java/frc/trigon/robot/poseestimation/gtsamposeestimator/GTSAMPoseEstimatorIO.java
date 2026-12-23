@@ -1,6 +1,6 @@
 package frc.trigon.robot.poseestimation.gtsamposeestimator;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import frc.trigon.lib.hardware.RobotHardwareStats;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.io.GTSAMPoseEstimatorIOReal;
@@ -35,7 +35,7 @@ public class GTSAMPoseEstimatorIO implements AutoCloseable {
      *
      * @param batch the cycle's batch
      */
-    protected void submit(CycleBatch batch) {
+    protected void submit(GTSAMCycleBatch batch) {
     }
 
     protected void updateInputs(GTSAMPoseEstimatorInputsAutoLogged inputs) {

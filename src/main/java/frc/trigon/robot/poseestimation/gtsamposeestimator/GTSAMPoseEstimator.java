@@ -1,6 +1,6 @@
 package frc.trigon.robot.poseestimation.gtsamposeestimator;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
 import com.levyishai.gtsamlocalizer.GTSAMSmartPoseProvider;
@@ -25,7 +25,6 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import frc.trigon.lib.hardware.phoenix6.pigeon2.Pigeon2Signal;
 import frc.trigon.robot.RobotContainer;
@@ -51,8 +50,8 @@ import java.util.TreeMap;
  * {@link GTSAMFallbackPolicy} says it is usable and the dashboard switch allows it; otherwise the existing estimator's pose is used, and it
  * keeps running all the time, so falling back is instant.
  * <p>
- * When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, {@link #create} returns a disabled instance: every method
- * then does nothing or returns the existing estimator's value, nothing native is loaded, and nothing is logged.
+ * When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, every method does nothing or returns the existing
+ * estimator's value, nothing native is loaded, and nothing is logged.
  */
 public class GTSAMPoseEstimator implements AutoCloseable {
     private final boolean isEnabled;
@@ -64,7 +63,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private final OdometryStepBuilder odometryStepBuilder;
     private final LoggedNetworkBoolean shouldUseGTSAM;
     private GTSAMLocalizerConfig config = null;
-    private CycleBatch batch = null;
+    private GTSAMCycleBatch batch = null;
     private long cycleID = 0;
     private PoseReset newestReset = null;
     private double firstCycleTimeSeconds = Double.NaN;
@@ -79,33 +78,21 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private byte[] decodedResultMessage = null;
     private String hashedMapText = null, mapHash = "";
 
-    private GTSAMPoseEstimator() {
-        this.isEnabled = false;
-        this.aprilTagCameras = new AprilTagCamera[0];
-        this.gtsamPoseEstimatorIO = null;
-        this.odometryStepBuilder = null;
-        this.shouldUseGTSAM = null;
-    }
-
-    private GTSAMPoseEstimator(AprilTagCamera[] aprilTagCameras, GTSAMPoseEstimatorIO gtsamPoseEstimatorIO, Translation2d[] moduleLocations) {
-        this.isEnabled = true;
+    /**
+     * Creates the GTSAM side of the pose estimation. When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, it creates
+     * nothing else: no IO (whose runner would start a solver thread), no dashboard switch, and every method then does nothing.
+     *
+     * @param aprilTagCameras the cameras whose tag frames the localizer uses, each with its index as its ID
+     */
+    public GTSAMPoseEstimator(AprilTagCamera... aprilTagCameras) {
+        this.isEnabled = RobotPoseEstimatorConstants.GTSAM_LOCALIZER_ENABLED;
         this.aprilTagCameras = aprilTagCameras;
-        this.gtsamPoseEstimatorIO = gtsamPoseEstimatorIO;
-        this.odometryStepBuilder = new OdometryStepBuilder(moduleLocations);
-        this.shouldUseGTSAM = new LoggedNetworkBoolean(
+        this.gtsamPoseEstimatorIO = isEnabled ? GTSAMPoseEstimatorIO.generateIO() : null;
+        this.odometryStepBuilder = isEnabled ? new OdometryStepBuilder(SwerveConstants.KINEMATICS.getModules()) : null;
+        this.shouldUseGTSAM = isEnabled ? new LoggedNetworkBoolean(
                 GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_DASHBOARD_KEY,
                 GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_BY_DEFAULT
-        );
-    }
-
-    /**
-     * @param aprilTagCameras the cameras whose tag frames the localizer uses, each with its index as its ID
-     * @return a running instance, or a disabled one when {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false
-     */
-    public static GTSAMPoseEstimator create(AprilTagCamera... aprilTagCameras) {
-        if (!RobotPoseEstimatorConstants.GTSAM_LOCALIZER_ENABLED)
-            return new GTSAMPoseEstimator();
-        return new GTSAMPoseEstimator(aprilTagCameras, GTSAMPoseEstimatorIO.generateIO(), SwerveConstants.KINEMATICS.getModules());
+        ) : null;
     }
 
     /**
@@ -361,7 +348,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
      * waits for the first batch the localizer gets.
      */
     private void submitBatch() {
-        final CycleBatch closedBatch = getBatch();
+        final GTSAMCycleBatch closedBatch = getBatch();
         batch = null;
         cycleID++;
         if (config != null) {
@@ -391,9 +378,9 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         return poseProvider.getNewestOdometryTimeSeconds().orElse(getCurrentTimeSeconds());
     }
 
-    private CycleBatch getBatch() {
+    private GTSAMCycleBatch getBatch() {
         if (batch == null)
-            batch = new CycleBatch(cycleID, getCurrentTimeSeconds());
+            batch = new GTSAMCycleBatch(cycleID, getCurrentTimeSeconds());
         return batch;
     }
 

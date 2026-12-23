@@ -51,7 +51,7 @@ public class RobotPoseEstimator implements AutoCloseable {
         this.aprilTagCameras = aprilTagCameras;
         this.relativeRobotPoseSource = relativeRobotPoseSource;
         this.shouldUseRelativeRobotPoseSource = true;
-        this.gtsamPoseEstimator = GTSAMPoseEstimator.create(aprilTagCameras);
+        this.gtsamPoseEstimator = new GTSAMPoseEstimator(aprilTagCameras);
 
         initializeFieldWidget();
     }
@@ -66,7 +66,7 @@ public class RobotPoseEstimator implements AutoCloseable {
         this.aprilTagCameras = aprilTagCameras;
         this.relativeRobotPoseSource = null;
         this.shouldUseRelativeRobotPoseSource = false;
-        this.gtsamPoseEstimator = GTSAMPoseEstimator.create(aprilTagCameras);
+        this.gtsamPoseEstimator = new GTSAMPoseEstimator(aprilTagCameras);
 
         initializeFieldWidget();
     }
