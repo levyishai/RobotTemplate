@@ -44,7 +44,8 @@ public class GTSAMPoseEstimatorConstants {
 
     /**
      * The odometry noise formula and the gyro jump and collision thresholds. The library's defaults are starting values, to be fitted from
-     * logs with the calibration tool's --fit-noise, whose result uses the same field names.
+     * logs with the calibration tool's --fit-noise, whose report prints the values as lines to paste into
+     * {@link #configureOdometryStepConfig}.
      */
     static final OdometryStepConfig ODOMETRY_STEP_CONFIG = new OdometryStepConfig();
 
@@ -54,4 +55,15 @@ public class GTSAMPoseEstimatorConstants {
      */
     static final double MAXIMUM_TAG_DISTANCE_METERS = 7;
     static final double TAG_SIZE_METERS = Units.inchesToMeters(6.5);
+
+    static {
+        configureOdometryStepConfig();
+    }
+
+    /**
+     * Sets the odometry step config's values that differ from the library's defaults. The calibration tool's --fit-noise report prints
+     * them as lines to paste here, with odometryStepConfig renamed to {@link #ODOMETRY_STEP_CONFIG}.
+     */
+    private static void configureOdometryStepConfig() {
+    }
 }
