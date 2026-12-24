@@ -27,6 +27,7 @@ class CameraInputsConverterTest {
     private static final Transform3d ROBOT_TO_CAMERA = new Transform3d(0.2, -0.1, 0.5, new Rotation3d(0, -0.3, 0.1));
     private static final DynamicCameraTransform STATIC_TRANSFORM = new DynamicCameraTransform(ROBOT_TO_CAMERA);
     private static final double FOCAL_LENGTH_PIXELS = 900;
+    private static final double[] CAMERA_MATRIX = {FOCAL_LENGTH_PIXELS, 0, 800, 0, FOCAL_LENGTH_PIXELS, 600, 0, 0, 1};
 
     private static AprilTagCameraIO.AprilTagCameraInputs createInputs(List<PhotonPipelineResult> results) {
         final TagFrameFlattener.FlattenedTagFrames flattenedFrames = TagFrameFlattener.flatten(results);
@@ -175,8 +176,28 @@ class CameraInputsConverterTest {
         final double distanceMeters = 3;
         final double edgePixels = FOCAL_LENGTH_PIXELS * GTSAMPoseEstimatorConstants.TAG_SIZE_METERS / distanceMeters;
 
-        assertEquals(distanceMeters, CameraInputsConverter.estimateTagDistanceMeters(createSquareCorners(edgePixels, 1), FOCAL_LENGTH_PIXELS), 1e-9);
-        assertEquals(distanceMeters, CameraInputsConverter.estimateTagDistanceMeters(createSquareCorners(edgePixels, 0.5), FOCAL_LENGTH_PIXELS), 1e-9);
+        assertEquals(distanceMeters, CameraInputsConverter.estimateTagDistanceMeters(createSquareCorners(edgePixels, 1), CAMERA_MATRIX), 0.005);
+        assertEquals(distanceMeters, CameraInputsConverter.estimateTagDistanceMeters(createSquareCorners(edgePixels, 0.5), CAMERA_MATRIX), 0.005);
+    }
+
+    /**
+     * A tag 45 degrees off the camera's axis, at the edge of a wide camera's image, is as big in pixels as one on the axis at its depth,
+     * which is 0.71 of its distance; the angle it spans gives its distance (to 1%: its nearer edge, which spans the widest angle, is a
+     * little closer).
+     */
+    @Test
+    void aTagOffTheCamerasAxisIsFartherThanItsDepth() {
+        final double depthMeters = 5;
+        final double halfEdgePixels = FOCAL_LENGTH_PIXELS * GTSAMPoseEstimatorConstants.TAG_SIZE_METERS / depthMeters / 2;
+        final double centerXPixels = 800 + FOCAL_LENGTH_PIXELS;
+        final double[] corners = {
+                centerXPixels - halfEdgePixels, 600 + halfEdgePixels,
+                centerXPixels + halfEdgePixels, 600 + halfEdgePixels,
+                centerXPixels + halfEdgePixels, 600 - halfEdgePixels,
+                centerXPixels - halfEdgePixels, 600 - halfEdgePixels
+        };
+
+        assertEquals(depthMeters * Math.sqrt(2), CameraInputsConverter.estimateTagDistanceMeters(corners, CAMERA_MATRIX), 0.08);
     }
 
     /**
@@ -186,7 +207,7 @@ class CameraInputsConverterTest {
     void farTagsAndFramesWithOnlyFarTagsAreLeftOut() {
         final PhotonTrackedTarget nearTag = createSquareTag(4, 3), farTag = createSquareTag(5, GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS + 1);
         final AprilTagCameraIO.AprilTagCameraInputs inputs = createInputs(List.of(createResult(1.5, nearTag, farTag), createResult(1.6, farTag)));
-        inputs.cameraMatrix = new double[]{FOCAL_LENGTH_PIXELS, 0, 800, 0, FOCAL_LENGTH_PIXELS, 600, 0, 0, 1};
+        inputs.cameraMatrix = CAMERA_MATRIX;
         inputs.distortionCoefficients = new double[8];
 
         final List<TagFrame> frames = CameraInputsConverter.createTagFrames(0, inputs, STATIC_TRANSFORM);

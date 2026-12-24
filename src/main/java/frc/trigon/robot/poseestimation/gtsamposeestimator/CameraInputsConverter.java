@@ -94,13 +94,13 @@ public class CameraInputsConverter {
     }
 
     private static List<TagObservation> createTagObservations(AprilTagCameraIO.AprilTagCameraInputs inputs, int firstTagIndex, int tagCount) {
-        final double focalLengthPixels = getFocalLengthPixels(inputs);
         final List<TagObservation> observations = new ArrayList<>(tagCount);
         for (int tagIndex = firstTagIndex; tagIndex < firstTagIndex + tagCount; tagIndex++) {
             final int firstValueIndex = tagIndex * TagFrameFlattener.VALUES_PER_TAG;
             final double[] cornersPixels = Arrays.copyOfRange(inputs.frameTagCornersPixels, firstValueIndex,
                     firstValueIndex + TagFrameFlattener.VALUES_PER_TAG);
-            if (estimateTagDistanceMeters(cornersPixels, focalLengthPixels) > GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS)
+            if (inputs.cameraMatrix.length == 9 &&
+                    estimateTagDistanceMeters(cornersPixels, inputs.cameraMatrix) > GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS)
                 continue;
             observations.add(new TagObservation(inputs.frameTagIDs[tagIndex], cornersPixels));
         }
@@ -108,30 +108,32 @@ public class CameraInputsConverter {
     }
 
     /**
-     * Estimates a tag's distance from the camera by its size in the image: the focal length times the tag's size over its longest edge
-     * in pixels. The longest edge is the one a turned tag shortens least, so the estimate holds at any viewing angle to within the lens'
-     * distortion and the perspective of a close tag, which is plenty for leaving far tags out.
+     * Estimates a tag's distance from the camera by its size as the camera sees it: the angle between the rays to two neighboring corners,
+     * for the edge that spans the widest angle (the one a turned tag shortens least), is the tag's size over its distance. Angles, unlike
+     * pixels, do not grow toward the edge of the image: a wide camera's pixels would show a tag there at about 0.7 of its distance. The lens
+     * distortion is not undone, which is plenty for leaving far tags out.
      *
-     * @param cornersPixels     the tag's 4 corners, {x0, y0, x1, y1, x2, y2, x3, y3}, in pixels
-     * @param focalLengthPixels the camera's focal length, in pixels
+     * @param cornersPixels the tag's 4 corners, {x0, y0, x1, y1, x2, y2, x3, y3}, in pixels
+     * @param cameraMatrix  the camera's matrix, row by row: {fx, 0, cx, 0, fy, cy, 0, 0, 1}
      * @return the distance, in meters
      */
-    static double estimateTagDistanceMeters(double[] cornersPixels, double focalLengthPixels) {
-        double longestEdgePixels = 0;
+    static double estimateTagDistanceMeters(double[] cornersPixels, double[] cameraMatrix) {
+        double widestEdgeRadians = 0;
         for (int corner = 0; corner < 4; corner++) {
-            final int nextCorner = (corner + 1) % 4;
-            longestEdgePixels = Math.max(longestEdgePixels, Math.hypot(
-                    cornersPixels[nextCorner * 2] - cornersPixels[corner * 2],
-                    cornersPixels[nextCorner * 2 + 1] - cornersPixels[corner * 2 + 1]
-            ));
+            final double[] ray = getRay(cornersPixels, corner, cameraMatrix), nextRay = getRay(cornersPixels, (corner + 1) % 4, cameraMatrix);
+            final double cosine = ray[0] * nextRay[0] + ray[1] * nextRay[1] + ray[2] * nextRay[2];
+            widestEdgeRadians = Math.max(widestEdgeRadians, Math.acos(Math.max(-1, Math.min(1, cosine))));
         }
-        return focalLengthPixels * GTSAMPoseEstimatorConstants.TAG_SIZE_METERS / longestEdgePixels;
+        return GTSAMPoseEstimatorConstants.TAG_SIZE_METERS / (2 * Math.tan(widestEdgeRadians / 2));
     }
 
     /**
-     * @return the mean of the camera's two focal lengths, in pixels, or NaN without a calibration
+     * @return the unit ray from the camera through a corner, in the camera's optical frame
      */
-    private static double getFocalLengthPixels(AprilTagCameraIO.AprilTagCameraInputs inputs) {
-        return inputs.cameraMatrix.length == 9 ? (inputs.cameraMatrix[0] + inputs.cameraMatrix[4]) / 2 : Double.NaN;
+    private static double[] getRay(double[] cornersPixels, int corner, double[] cameraMatrix) {
+        final double x = (cornersPixels[corner * 2] - cameraMatrix[2]) / cameraMatrix[0];
+        final double y = (cornersPixels[corner * 2 + 1] - cameraMatrix[5]) / cameraMatrix[4];
+        final double length = Math.sqrt(x * x + y * y + 1);
+        return new double[]{x / length, y / length, 1 / length};
     }
 }
