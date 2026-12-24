@@ -20,7 +20,8 @@ import java.util.Optional;
  */
 public class CameraInputsConverter {
     /**
-     * Rebuilds the frames a camera logged this cycle. Frames without tags carry nothing for the localizer and are left out.
+     * Rebuilds the frames a camera logged this cycle. Tags farther than {@link GTSAMPoseEstimatorConstants#MAXIMUM_TAG_DISTANCE_METERS},
+     * by {@link #estimateTagDistanceMeters}, are left out, and so are frames without tags, which carry nothing for the localizer.
      *
      * @param cameraID               the camera's ID in the localizer's config
      * @param inputs                 the camera's logged inputs
@@ -36,13 +37,15 @@ public class CameraInputsConverter {
 
         for (int frameIndex = 0; frameIndex < inputs.tagCountsPerFrame.length; frameIndex++) {
             final int tagCount = inputs.tagCountsPerFrame[frameIndex];
-            if (tagCount > 0 && frameIndex < inputs.frameTimestampsSeconds.length && hasTags(inputs, firstTagIndex, tagCount)) {
+            final List<TagObservation> observations = tagCount > 0 && frameIndex < inputs.frameTimestampsSeconds.length &&
+                    hasTags(inputs, firstTagIndex, tagCount) ? createTagObservations(inputs, firstTagIndex, tagCount) : List.of();
+            if (!observations.isEmpty()) {
                 final double captureTimeSeconds = inputs.frameTimestampsSeconds[frameIndex];
                 final Transform3d robotToCamera = dynamicCameraTransform.get3dRobotCenterToCamera(captureTimeSeconds);
                 frames.add(new TagFrame(
                         cameraID,
                         captureTimeSeconds,
-                        createTagObservations(inputs, firstTagIndex, tagCount),
+                        observations,
                         robotToCamera.equals(staticRobotToCamera) ? null : robotToCamera
                 ));
             }
@@ -91,14 +94,44 @@ public class CameraInputsConverter {
     }
 
     private static List<TagObservation> createTagObservations(AprilTagCameraIO.AprilTagCameraInputs inputs, int firstTagIndex, int tagCount) {
+        final double focalLengthPixels = getFocalLengthPixels(inputs);
         final List<TagObservation> observations = new ArrayList<>(tagCount);
         for (int tagIndex = firstTagIndex; tagIndex < firstTagIndex + tagCount; tagIndex++) {
             final int firstValueIndex = tagIndex * TagFrameFlattener.VALUES_PER_TAG;
-            observations.add(new TagObservation(
-                    inputs.frameTagIDs[tagIndex],
-                    Arrays.copyOfRange(inputs.frameTagCornersPixels, firstValueIndex, firstValueIndex + TagFrameFlattener.VALUES_PER_TAG)
-            ));
+            final double[] cornersPixels = Arrays.copyOfRange(inputs.frameTagCornersPixels, firstValueIndex,
+                    firstValueIndex + TagFrameFlattener.VALUES_PER_TAG);
+            if (estimateTagDistanceMeters(cornersPixels, focalLengthPixels) > GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS)
+                continue;
+            observations.add(new TagObservation(inputs.frameTagIDs[tagIndex], cornersPixels));
         }
         return observations;
+    }
+
+    /**
+     * Estimates a tag's distance from the camera by its size in the image: the focal length times the tag's size over its longest edge
+     * in pixels. The longest edge is the one a turned tag shortens least, so the estimate holds at any viewing angle to within the lens'
+     * distortion and the perspective of a close tag, which is plenty for leaving far tags out.
+     *
+     * @param cornersPixels     the tag's 4 corners, {x0, y0, x1, y1, x2, y2, x3, y3}, in pixels
+     * @param focalLengthPixels the camera's focal length, in pixels
+     * @return the distance, in meters
+     */
+    static double estimateTagDistanceMeters(double[] cornersPixels, double focalLengthPixels) {
+        double longestEdgePixels = 0;
+        for (int corner = 0; corner < 4; corner++) {
+            final int nextCorner = (corner + 1) % 4;
+            longestEdgePixels = Math.max(longestEdgePixels, Math.hypot(
+                    cornersPixels[nextCorner * 2] - cornersPixels[corner * 2],
+                    cornersPixels[nextCorner * 2 + 1] - cornersPixels[corner * 2 + 1]
+            ));
+        }
+        return focalLengthPixels * GTSAMPoseEstimatorConstants.TAG_SIZE_METERS / longestEdgePixels;
+    }
+
+    /**
+     * @return the mean of the camera's two focal lengths, in pixels, or NaN without a calibration
+     */
+    private static double getFocalLengthPixels(AprilTagCameraIO.AprilTagCameraInputs inputs) {
+        return inputs.cameraMatrix.length == 9 ? (inputs.cameraMatrix[0] + inputs.cameraMatrix[4]) / 2 : Double.NaN;
     }
 }

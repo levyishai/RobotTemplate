@@ -26,6 +26,7 @@ class CameraInputsConverterTest {
     private static final double TOLERANCE = 1e-12;
     private static final Transform3d ROBOT_TO_CAMERA = new Transform3d(0.2, -0.1, 0.5, new Rotation3d(0, -0.3, 0.1));
     private static final DynamicCameraTransform STATIC_TRANSFORM = new DynamicCameraTransform(ROBOT_TO_CAMERA);
+    private static final double FOCAL_LENGTH_PIXELS = 900;
 
     private static AprilTagCameraIO.AprilTagCameraInputs createInputs(List<PhotonPipelineResult> results) {
         final TagFrameFlattener.FlattenedTagFrames flattenedFrames = TagFrameFlattener.flatten(results);
@@ -50,6 +51,33 @@ class CameraInputsConverterTest {
                 new TargetCorner(firstCornerValue + 2, firstCornerValue + 3),
                 new TargetCorner(firstCornerValue + 4, firstCornerValue + 5),
                 new TargetCorner(firstCornerValue + 6, firstCornerValue + 7)
+        );
+        return target;
+    }
+
+    /**
+     * @return the corners of a square of the given edge, counter-clockwise from the bottom left, with its horizontal edges scaled as for a
+     * tag turned away from the camera
+     */
+    private static double[] createSquareCorners(double edgePixels, double horizontalScale) {
+        final double halfWidthPixels = edgePixels * horizontalScale / 2, halfHeightPixels = edgePixels / 2;
+        return new double[]{
+                800 - halfWidthPixels, 600 + halfHeightPixels,
+                800 + halfWidthPixels, 600 + halfHeightPixels,
+                800 + halfWidthPixels, 600 - halfHeightPixels,
+                800 - halfWidthPixels, 600 - halfHeightPixels
+        };
+    }
+
+    private static PhotonTrackedTarget createSquareTag(int tagID, double distanceMeters) {
+        final double[] corners = createSquareCorners(FOCAL_LENGTH_PIXELS * GTSAMPoseEstimatorConstants.TAG_SIZE_METERS / distanceMeters, 1);
+        final PhotonTrackedTarget target = new PhotonTrackedTarget();
+        target.fiducialId = tagID;
+        target.detectedCorners = List.of(
+                new TargetCorner(corners[0], corners[1]),
+                new TargetCorner(corners[2], corners[3]),
+                new TargetCorner(corners[4], corners[5]),
+                new TargetCorner(corners[6], corners[7])
         );
         return target;
     }
@@ -136,6 +164,36 @@ class CameraInputsConverterTest {
     @Test
     void noSolveGivesNoCandidate() {
         assertFalse(CameraInputsConverter.createPoseCandidate(0, new AprilTagCameraIO.AprilTagCameraInputs(), STATIC_TRANSFORM).isPresent());
+    }
+
+    /**
+     * A tag facing the camera at a distance d has edges of f * size / d pixels. Turned away by 60 degrees, its horizontal edges halve, and
+     * the vertical ones, the longest, still give the distance.
+     */
+    @Test
+    void tagDistanceComesFromItsLongestEdgeInTheImage() {
+        final double distanceMeters = 3;
+        final double edgePixels = FOCAL_LENGTH_PIXELS * GTSAMPoseEstimatorConstants.TAG_SIZE_METERS / distanceMeters;
+
+        assertEquals(distanceMeters, CameraInputsConverter.estimateTagDistanceMeters(createSquareCorners(edgePixels, 1), FOCAL_LENGTH_PIXELS), 1e-9);
+        assertEquals(distanceMeters, CameraInputsConverter.estimateTagDistanceMeters(createSquareCorners(edgePixels, 0.5), FOCAL_LENGTH_PIXELS), 1e-9);
+    }
+
+    /**
+     * Tags past the maximum distance are left out of their frame, and a frame left with no tags is left out too.
+     */
+    @Test
+    void farTagsAndFramesWithOnlyFarTagsAreLeftOut() {
+        final PhotonTrackedTarget nearTag = createSquareTag(4, 3), farTag = createSquareTag(5, GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS + 1);
+        final AprilTagCameraIO.AprilTagCameraInputs inputs = createInputs(List.of(createResult(1.5, nearTag, farTag), createResult(1.6, farTag)));
+        inputs.cameraMatrix = new double[]{FOCAL_LENGTH_PIXELS, 0, 800, 0, FOCAL_LENGTH_PIXELS, 600, 0, 0, 1};
+        inputs.distortionCoefficients = new double[8];
+
+        final List<TagFrame> frames = CameraInputsConverter.createTagFrames(0, inputs, STATIC_TRANSFORM);
+
+        assertEquals(1, frames.size());
+        assertEquals(1, frames.get(0).tags().size());
+        assertEquals(4, frames.get(0).tags().get(0).tagID());
     }
 
     @Test

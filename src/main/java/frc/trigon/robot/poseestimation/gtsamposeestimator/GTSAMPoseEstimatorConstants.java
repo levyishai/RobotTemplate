@@ -1,7 +1,9 @@
 package frc.trigon.robot.poseestimation.gtsamposeestimator;
 
 import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
+import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
 import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
+import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.Filesystem;
 
 import java.nio.file.Path;
@@ -41,28 +43,15 @@ public class GTSAMPoseEstimatorConstants {
     static final double COVARIANCE_LOGGING_INTERVAL_SECONDS = 0.1;
 
     /**
-     * The odometry noise formula's starting values, to be fitted from logs. The floors grow with the square root of a step's duration, so
-     * they do not depend on the odometry rate; the other terms are per step.
+     * The odometry noise formula and the gyro jump and collision thresholds. The library's defaults are starting values, to be fitted from
+     * logs with the calibration tool's --fit-noise, whose result uses the same field names.
      */
-    static final double
-            ODOMETRY_TRANSLATION_STANDARD_DEVIATION_FLOOR_METERS_PER_SQUARE_ROOT_SECOND = 0.003,
-            ODOMETRY_TRANSLATION_STANDARD_DEVIATION_PER_METER = 0.02,
-            ODOMETRY_KINEMATIC_RESIDUAL_GAIN = 1,
-            ODOMETRY_YAW_MISMATCH_GAIN_METERS_PER_RADIAN = 0.1,
-            ODOMETRY_ROTATION_STANDARD_DEVIATION_FLOOR_RADIANS_PER_SQUARE_ROOT_SECOND = 0.0015,
-            ODOMETRY_ROTATION_STANDARD_DEVIATION_PER_RADIAN = 0.01;
+    static final OdometryStepConfig ODOMETRY_STEP_CONFIG = new OdometryStepConfig();
+
     /**
-     * A step whose wheel and gyro yaw changes differ by more than the unexpected threshold, or by more than the expected threshold within
-     * the window after a pose reset sets the gyro, is a gyro jump: it takes its rotation from the wheels, with this added uncertainty.
+     * Tags farther from the camera than this are left out of the localizer's frames, since far tags are small in the image and their
+     * corners are the least accurate. The distance is estimated from the tag's own size in the image, so it needs no robot pose.
      */
-    static final double
-            UNEXPECTED_GYRO_JUMP_THRESHOLD_RADIANS = 0.5,
-            EXPECTED_GYRO_JUMP_THRESHOLD_RADIANS = Math.toRadians(3),
-            EXPECTED_GYRO_JUMP_WINDOW_SECONDS = 0.25,
-            GYRO_JUMP_ROTATION_STANDARD_DEVIATION_RADIANS = Math.toRadians(2);
-    static final double
-            COLLISION_HORIZONTAL_ACCELERATION_THRESHOLD_G = 2,
-            COLLISION_TILT_THRESHOLD_DEGREES = 5,
-            COLLISION_HOLD_SECONDS = 0.25,
-            COLLISION_STANDARD_DEVIATION_FACTOR = 10;
+    static final double MAXIMUM_TAG_DISTANCE_METERS = 7;
+    static final double TAG_SIZE_METERS = Units.inchesToMeters(6.5);
 }

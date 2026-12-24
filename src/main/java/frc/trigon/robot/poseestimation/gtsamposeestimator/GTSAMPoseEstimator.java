@@ -3,6 +3,7 @@ package frc.trigon.robot.poseestimation.gtsamposeestimator;
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
+import com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder;
 import com.levyishai.gtsamlocalizer.GTSAMSmartPoseProvider;
 import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseReset;
@@ -60,7 +61,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private final GTSAMPoseEstimatorInputsAutoLogged inputs = new GTSAMPoseEstimatorInputsAutoLogged();
     private final GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
     private final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(GTSAMPoseEstimatorConstants.POSE_HISTORY_SECONDS);
-    private final OdometryStepBuilder odometryStepBuilder;
+    private final GTSAMOdometryStepBuilder odometryStepBuilder;
     private final LoggedNetworkBoolean shouldUseGTSAM;
     private GTSAMLocalizerConfig config = null;
     private GTSAMCycleBatch batch = null;
@@ -88,7 +89,10 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         this.isEnabled = RobotPoseEstimatorConstants.GTSAM_LOCALIZER_ENABLED;
         this.aprilTagCameras = aprilTagCameras;
         this.gtsamPoseEstimatorIO = isEnabled ? GTSAMPoseEstimatorIO.generateIO() : null;
-        this.odometryStepBuilder = isEnabled ? new OdometryStepBuilder(SwerveConstants.KINEMATICS.getModules()) : null;
+        this.odometryStepBuilder = isEnabled ? new GTSAMOdometryStepBuilder(
+                SwerveConstants.KINEMATICS.getModules(),
+                GTSAMPoseEstimatorConstants.ODOMETRY_STEP_CONFIG
+        ) : null;
         this.shouldUseGTSAM = isEnabled ? new LoggedNetworkBoolean(
                 GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_DASHBOARD_KEY,
                 GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_BY_DEFAULT
