@@ -217,6 +217,29 @@ class CameraInputsConverterTest {
         assertEquals(4, frames.get(0).tags().get(0).tagID());
     }
 
+    /**
+     * A solve whose frame lost a tag to the cutoff gives no candidate: the localizer checks a candidate against its frame, which no longer
+     * has the tag, so it would trust it unchecked. A solve of near tags alone still gives one.
+     */
+    @Test
+    void aSolveWhoseFrameLostAFarTagGivesNoCandidate() {
+        final PhotonTrackedTarget nearTag = createSquareTag(4, 3), farTag = createSquareTag(5, GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS + 1);
+        final AprilTagCameraIO.AprilTagCameraInputs withFarTag = createInputs(List.of(createResult(1.5, nearTag), createResult(1.6, nearTag, farTag)));
+        final AprilTagCameraIO.AprilTagCameraInputs nearOnly = createInputs(List.of(createResult(1.5, nearTag, farTag), createResult(1.6, nearTag)));
+        for (final AprilTagCameraIO.AprilTagCameraInputs inputs : List.of(withFarTag, nearOnly)) {
+            inputs.cameraMatrix = CAMERA_MATRIX;
+            inputs.distortionCoefficients = new double[8];
+            inputs.hasResult = true;
+            inputs.bestCameraSolvePNPPose = new Pose3d();
+            inputs.latestResultTimestampSeconds = 1.6;
+            inputs.poseAmbiguity = 0;
+            inputs.visibleTagIDs = new int[]{4, 5};
+        }
+
+        assertFalse(CameraInputsConverter.createPoseCandidate(0, withFarTag, STATIC_TRANSFORM).isPresent());
+        assertTrue(CameraInputsConverter.createPoseCandidate(0, nearOnly, STATIC_TRANSFORM).isPresent());
+    }
+
     @Test
     void calibrationNeedsTheMatrixAndTheEightCoefficients() {
         final AprilTagCameraIO.AprilTagCameraInputs inputs = new AprilTagCameraIO.AprilTagCameraInputs();

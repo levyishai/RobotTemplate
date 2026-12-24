@@ -51,7 +51,10 @@ public class GTSAMPoseEstimatorConstants {
 
     /**
      * Tags farther from the camera than this are left out of the localizer's frames, since far tags are small in the image and their
-     * corners are the least accurate. The distance is estimated from the tag's own size in the image, so it needs no robot pose.
+     * corners are the least accurate, and so is a camera solve whose frame had one. The distance is estimated from the angle the tag spans in
+     * the image, by the camera's reported matrix and {@link #TAG_SIZE_METERS}, so it needs no robot pose (the offline tools use their
+     * config's tag sizes and, after an --apply, the refined intrinsics, so their cutoff can differ a little). A robot that sees only tags
+     * past it sees none: its health goes DEGRADED, then LOST, and the pose falls back to the other estimator.
      */
     static final double MAXIMUM_TAG_DISTANCE_METERS = 7;
     static final double TAG_SIZE_METERS = Units.inchesToMeters(6.5);

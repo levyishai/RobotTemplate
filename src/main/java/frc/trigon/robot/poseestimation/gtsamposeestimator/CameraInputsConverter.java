@@ -56,16 +56,20 @@ public class CameraInputsConverter {
 
     /**
      * Creates a pose candidate from the camera's own solve of its newest frame, which the localizer uses only to reinitialize when it is
-     * lost or asked to.
+     * lost or asked to. The localizer checks a candidate against its frame (the tags' distance and the corners' fit), so a solve whose
+     * frame lost tags to the far-tag cutoff gives no candidate: the frame no longer has the tags it was solved with, and the candidate
+     * would be trusted unchecked.
      *
      * @param cameraID               the camera's ID in the localizer's config
      * @param inputs                 the camera's logged inputs
      * @param dynamicCameraTransform the camera's transform from the robot's center
-     * @return the candidate, or nothing without a solve this cycle
+     * @return the candidate, or nothing without a solve this cycle or when its frame has a tag past the cutoff
      */
     public static Optional<PoseCandidate> createPoseCandidate(int cameraID, AprilTagCameraIO.AprilTagCameraInputs inputs,
                                                               DynamicCameraTransform dynamicCameraTransform) {
         if (!inputs.hasResult || inputs.bestCameraSolvePNPPose == null || inputs.visibleTagIDs.length == 0)
+            return Optional.empty();
+        if (hasFarTag(inputs, inputs.latestResultTimestampSeconds))
             return Optional.empty();
 
         final double timeSeconds = inputs.latestResultTimestampSeconds;
@@ -88,6 +92,34 @@ public class CameraInputsConverter {
         return inputs.cameraMatrix.length == 9 && inputs.distortionCoefficients.length == 8;
     }
 
+    /**
+     * @return whether the frame captured at the time has a tag the far-tag cutoff leaves out
+     */
+    private static boolean hasFarTag(AprilTagCameraIO.AprilTagCameraInputs inputs, double captureTimeSeconds) {
+        int firstTagIndex = 0;
+        for (int frameIndex = 0; frameIndex < inputs.tagCountsPerFrame.length; frameIndex++) {
+            final int tagCount = inputs.tagCountsPerFrame[frameIndex];
+            if (frameIndex < inputs.frameTimestampsSeconds.length && Math.abs(inputs.frameTimestampsSeconds[frameIndex] - captureTimeSeconds) < 1e-6 &&
+                    tagCount > 0 && hasTags(inputs, firstTagIndex, tagCount)) {
+                for (int tagIndex = firstTagIndex; tagIndex < firstTagIndex + tagCount; tagIndex++)
+                    if (isTooFar(inputs, getCornersPixels(inputs, tagIndex)))
+                        return true;
+            }
+            firstTagIndex += tagCount;
+        }
+        return false;
+    }
+
+    private static boolean isTooFar(AprilTagCameraIO.AprilTagCameraInputs inputs, double[] cornersPixels) {
+        return inputs.cameraMatrix.length == 9 &&
+                estimateTagDistanceMeters(cornersPixels, inputs.cameraMatrix) > GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS;
+    }
+
+    private static double[] getCornersPixels(AprilTagCameraIO.AprilTagCameraInputs inputs, int tagIndex) {
+        final int firstValueIndex = tagIndex * TagFrameFlattener.VALUES_PER_TAG;
+        return Arrays.copyOfRange(inputs.frameTagCornersPixels, firstValueIndex, firstValueIndex + TagFrameFlattener.VALUES_PER_TAG);
+    }
+
     private static boolean hasTags(AprilTagCameraIO.AprilTagCameraInputs inputs, int firstTagIndex, int tagCount) {
         final int endTagIndex = firstTagIndex + tagCount;
         return endTagIndex <= inputs.frameTagIDs.length && endTagIndex * TagFrameFlattener.VALUES_PER_TAG <= inputs.frameTagCornersPixels.length;
@@ -96,13 +128,9 @@ public class CameraInputsConverter {
     private static List<TagObservation> createTagObservations(AprilTagCameraIO.AprilTagCameraInputs inputs, int firstTagIndex, int tagCount) {
         final List<TagObservation> observations = new ArrayList<>(tagCount);
         for (int tagIndex = firstTagIndex; tagIndex < firstTagIndex + tagCount; tagIndex++) {
-            final int firstValueIndex = tagIndex * TagFrameFlattener.VALUES_PER_TAG;
-            final double[] cornersPixels = Arrays.copyOfRange(inputs.frameTagCornersPixels, firstValueIndex,
-                    firstValueIndex + TagFrameFlattener.VALUES_PER_TAG);
-            if (inputs.cameraMatrix.length == 9 &&
-                    estimateTagDistanceMeters(cornersPixels, inputs.cameraMatrix) > GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS)
-                continue;
-            observations.add(new TagObservation(inputs.frameTagIDs[tagIndex], cornersPixels));
+            final double[] cornersPixels = getCornersPixels(inputs, tagIndex);
+            if (!isTooFar(inputs, cornersPixels))
+                observations.add(new TagObservation(inputs.frameTagIDs[tagIndex], cornersPixels));
         }
         return observations;
     }
