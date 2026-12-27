@@ -114,7 +114,6 @@ public class SwerveConstants {
         GYRO.registerThreadedSignal(Pigeon2Signal.ROLL, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
         GYRO.registerThreadedSignal(Pigeon2Signal.ACCELERATION_X, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
         GYRO.registerThreadedSignal(Pigeon2Signal.ACCELERATION_Y, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
-        GYRO.registerThreadedSignal(Pigeon2Signal.ACCELERATION_Z, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
     }
 
     private static void configurePIDControllers() {
