@@ -17,10 +17,7 @@ import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
-import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
-import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
-import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -76,9 +73,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private FallbackDecision latestDecision = null;
     private Pose2d gtsamPose = null;
     private boolean isUsingGTSAM = false;
-    private double lastCovarianceLogTimeSeconds = Double.NEGATIVE_INFINITY;
-    private PoseReset resetInSubmittedBatch = null;
-    private byte[] decodedResultMessage = null;
 
     /**
      * Creates the GTSAM side of the pose estimation.
@@ -130,16 +124,15 @@ public class GTSAMPoseEstimator implements AutoCloseable {
 
         gtsamPoseEstimatorIO.updateInputs(inputs);
         Logger.processInputs(GTSAMPoseEstimatorConstants.LOGGING_PATH + "Inputs", inputs);
-        latestResult = decodeResult(inputs.latestResultMessage);
-        resendResetOfDroppedBatch();
-        latestDecision = fallbackPolicy.update(shouldUseGTSAM.get(), createRunnerStatus());
+        latestResult = inputs.status.latestResult();
+        latestDecision = fallbackPolicy.update(shouldUseGTSAM.get(), inputs.status);
         if (latestDecision.shouldRestart() && config != null)
             startLocalizer(existingEstimatorPose);
 
         submitBatch();
         gtsamPose = poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d).orElse(null);
         isUsingGTSAM = latestDecision.isUsingLocalizer() && gtsamPose != null;
-        log(existingEstimatorPose, cycleTimeSeconds);
+        log(existingEstimatorPose);
     }
 
     /**
@@ -243,32 +236,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         return false;
     }
 
-    private GTSAMLocalizerResult decodeResult(byte[] resultMessage) {
-        if (resultMessage.length == 0)
-            return null;
-        if (resultMessage == decodedResultMessage)
-            return latestResult;
-        decodedResultMessage = resultMessage;
-        try {
-            return WireFormat.decodeResult(resultMessage);
-        } catch (RuntimeException exception) {
-            Logger.recordOutput(GTSAMPoseEstimatorConstants.LOGGING_PATH + "ResultDecodingError", exception.toString());
-            return null;
-        }
-    }
-
-    /**
-     * The runner reports a batch it dropped (its queue was full) in the next cycle's inputs. A reset in that batch never reached the
-     * localizer, so it goes into this cycle's batch again.
-     */
-    private void resendResetOfDroppedBatch() {
-        if (inputs.wasBatchDropped && resetInSubmittedBatch != null) {
-            getBatch().addReset(resetInSubmittedBatch);
-            poseProvider.addReset(cycleID, resetInSubmittedBatch);
-        }
-        resetInSubmittedBatch = null;
-    }
-
     private GTSAMLocalizerConfig createConfig() {
         final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(FieldConstants.APRIL_TAG_FIELD_LAYOUT);
         newConfig.tags.clear();
@@ -308,11 +275,8 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         final GTSAMCycleBatch closedBatch = getBatch();
         batch = null;
         cycleID++;
-        if (config == null)
-            return;
-
-        gtsamPoseEstimatorIO.submit(closedBatch);
-        resetInSubmittedBatch = closedBatch.getResets().isEmpty() ? null : closedBatch.getResets().get(closedBatch.getResets().size() - 1);
+        if (config != null)
+            gtsamPoseEstimatorIO.submit(closedBatch);
     }
 
     /**
@@ -345,34 +309,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         return batch;
     }
 
-    private RunnerStatus createRunnerStatus() {
-        return new RunnerStatus(
-                latestResult,
-                inputs.latestResultMessage,
-                inputs.isStalled,
-                inputs.isOverloaded,
-                inputs.queueDepth,
-                inputs.meanSolveTimeSeconds,
-                inputs.p99SolveTimeSeconds,
-                inputs.maximumSolveTimeSeconds,
-                inputs.droppedVisionCycleCount,
-                inputs.droppedBatchCount,
-                parseFaultCode(inputs.faultCode),
-                inputs.faultMessage,
-                inputs.batchFileError
-        );
-    }
-
-    private FaultCode parseFaultCode(String faultCodeName) {
-        if (faultCodeName == null)
-            return FaultCode.UNEXPECTED_EXCEPTION;
-        try {
-            return FaultCode.valueOf(faultCodeName);
-        } catch (IllegalArgumentException exception) {
-            return FaultCode.UNEXPECTED_EXCEPTION;
-        }
-    }
-
     private double[] getGyroThreadedSignal(Pigeon2Signal signal) {
         final double[] values = RobotContainer.SWERVE.getThreadedGyroSignal(signal);
         return values == null ? new double[0] : values;
@@ -391,7 +327,10 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         return Logger.getTimestamp() / 1e6;
     }
 
-    private void log(Pose2d existingEstimatorPose, double cycleTimeSeconds) {
+    /**
+     * Logs what the inputs do not already hold: the runner's status, with the whole result inside, is a logged input.
+     */
+    private void log(Pose2d existingEstimatorPose) {
         final String path = GTSAMPoseEstimatorConstants.LOGGING_PATH;
         Logger.recordOutput(path + "IsUsingGTSAM", isUsingGTSAM);
         Logger.recordOutput(path + "FallbackReason", latestDecision.reason().name());
@@ -410,28 +349,16 @@ public class GTSAMPoseEstimator implements AutoCloseable {
             Logger.recordOutput(path + "HeadingDifferenceFromExistingEstimatorDegrees", gtsamPose.getRotation().minus(existingEstimatorPose.getRotation()).getDegrees());
         }
         if (latestResult != null)
-            logResult(path, cycleTimeSeconds);
+            logResult(path);
     }
 
-    private void logResult(String path, double cycleTimeSeconds) {
+    private void logResult(String path) {
         Logger.recordOutput(path + "Health", latestResult.health().name());
-        Logger.recordOutput(path + "IsFaulted", latestResult.isFaulted());
-        Logger.recordOutput(path + "SecondsSinceLastAcceptedFrame", latestResult.secondsSinceLastAcceptedFrame());
         Logger.recordOutput(path + "PositionStandardDeviationsMeters", new double[]{
                 latestResult.fieldXStandardDeviationMeters(), latestResult.fieldYStandardDeviationMeters()
         });
         Logger.recordOutput(path + "HeadingStandardDeviationRadians", latestResult.headingStandardDeviationRadians());
-        Logger.recordOutput(path + "CovarianceAgeSeconds", latestResult.covarianceAgeSeconds());
-        Logger.recordOutput(path + "ReinitCount", latestResult.reinitCount());
-        Logger.recordOutput(path + "VariableCount", latestResult.variableCount());
-        Logger.recordOutput(path + "FactorCount", latestResult.factorCount());
         logFrameReports(path, latestResult.frameReports());
-        if (!latestResult.reinitEvents().isEmpty())
-            Logger.recordOutput(path + "LatestReinitPose", latestResult.reinitEvents().get(latestResult.reinitEvents().size() - 1).newPose());
-        if (latestResult.hasCovariance() && cycleTimeSeconds - lastCovarianceLogTimeSeconds >= GTSAMPoseEstimatorConstants.COVARIANCE_LOGGING_INTERVAL_SECONDS) {
-            Logger.recordOutput(path + "Covariance", latestResult.covariance().stream().mapToDouble(Double::doubleValue).toArray());
-            lastCovarianceLogTimeSeconds = cycleTimeSeconds;
-        }
         latestResult.estimationReport().ifPresent(report -> logMap(path + "Map/", report));
     }
 

@@ -41,7 +41,6 @@ public class GTSAMPoseEstimatorConstants {
             0.25, 0.25, 0.01, 0.01, 0.01, Math.toRadians(1)
     );
     static final double POSE_HISTORY_SECONDS = 1.5;
-    static final double COVARIANCE_LOGGING_INTERVAL_SECONDS = 0.1;
 
     /**
      * The odometry noise formula and the gyro jump and collision thresholds. The library's defaults are starting values, to be fitted from

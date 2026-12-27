@@ -3,8 +3,6 @@ package frc.trigon.robot.poseestimation.gtsamposeestimator.io;
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
-import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
-import com.levyishai.gtsamlocalizer.runner.SubmitReport;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.GTSAMPoseEstimatorIO;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.GTSAMPoseEstimatorInputsAutoLogged;
 
@@ -23,7 +21,6 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     private final Path mapFilePath;
     private final List<String> warnings = new ArrayList<>();
     private String mapText = "";
-    private SubmitReport latestSubmitReport = new SubmitReport(false, false);
     private CompletableFuture<List<String>> warningsFuture = null;
 
     public GTSAMPoseEstimatorIOReal(Path mapFilePath) {
@@ -40,25 +37,12 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
 
     @Override
     protected void submit(GTSAMCycleBatch batch) {
-        latestSubmitReport = runner.submit(batch);
+        runner.submit(batch);
     }
 
     @Override
     protected void updateInputs(GTSAMPoseEstimatorInputsAutoLogged inputs) {
-        final RunnerStatus status = runner.getStatus();
-        inputs.latestResultMessage = status.latestResultMessage() == null ? new byte[0] : status.latestResultMessage();
-        inputs.isStalled = status.isStalled();
-        inputs.isOverloaded = status.isOverloaded();
-        inputs.queueDepth = status.queueDepth();
-        inputs.meanSolveTimeSeconds = status.meanSolveTimeSeconds();
-        inputs.p99SolveTimeSeconds = status.p99SolveTimeSeconds();
-        inputs.maximumSolveTimeSeconds = status.maximumSolveTimeSeconds();
-        inputs.droppedVisionCycleCount = status.droppedVisionCycleCount();
-        inputs.droppedBatchCount = status.droppedBatchCount();
-        inputs.faultCode = status.faultCode().name();
-        inputs.faultMessage = status.faultMessage();
-        inputs.batchFileError = status.batchFileError();
-        inputs.wasBatchDropped = latestSubmitReport.wasBatchDropped();
+        inputs.status = runner.getStatus();
         inputs.mapText = mapText;
         inputs.warnings = getWarnings();
     }

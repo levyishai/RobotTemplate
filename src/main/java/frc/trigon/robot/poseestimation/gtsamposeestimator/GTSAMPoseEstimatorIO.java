@@ -2,6 +2,7 @@ package frc.trigon.robot.poseestimation.gtsamposeestimator;
 
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
+import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import frc.trigon.lib.hardware.RobotHardwareStats;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.io.GTSAMPoseEstimatorIOReal;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.io.GTSAMPoseEstimatorIOReplay;
@@ -10,8 +11,9 @@ import org.littletonrobotics.junction.AutoLog;
 
 /**
  * The GTSAM localizer's IO. The real IO runs the localizer on a solver thread, so which result is finished in a given cycle depends on
- * timing, and that is why the runner's status is a logged input. In replay, the logged status is read back instead. This base IO does
- * nothing, and is the one used when {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false.
+ * timing, and that is why the runner's status, with the newest result inside, is a logged input. In replay, the logged status is read
+ * back instead. This base IO does nothing, and is the one used when {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is
+ * false.
  */
 public class GTSAMPoseEstimatorIO implements AutoCloseable {
     static GTSAMPoseEstimatorIO generateIO() {
@@ -51,19 +53,7 @@ public class GTSAMPoseEstimatorIO implements AutoCloseable {
 
     @AutoLog
     public static class GTSAMPoseEstimatorInputs {
-        public byte[] latestResultMessage = new byte[0];
-        public boolean isStalled = false;
-        public boolean isOverloaded = false;
-        public int queueDepth = 0;
-        public double meanSolveTimeSeconds = 0;
-        public double p99SolveTimeSeconds = 0;
-        public double maximumSolveTimeSeconds = 0;
-        public long droppedVisionCycleCount = 0;
-        public long droppedBatchCount = 0;
-        public String faultCode = "NONE";
-        public String faultMessage = "";
-        public String batchFileError = "";
-        public boolean wasBatchDropped = false;
+        public RunnerStatus status = RunnerStatus.EMPTY;
         public String mapText = "";
         public String[] warnings = new String[0];
     }
