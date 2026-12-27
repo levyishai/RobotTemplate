@@ -49,11 +49,10 @@ import java.util.Map;
  * {@link GTSAMFallbackPolicy} says it is usable and the dashboard switch allows it; otherwise the existing estimator's pose is used, and it
  * keeps running all the time, so falling back is instant.
  * <p>
- * When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, every method does nothing or returns the existing
- * estimator's value, nothing native is loaded, and nothing is logged but the dashboard switch.
+ * When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, the IO does nothing, so no localizer runs, nothing native is
+ * loaded, no result ever arrives, and the existing estimator's pose is always the one used. The cycle's work and logging still run.
  */
 public class GTSAMPoseEstimator implements AutoCloseable {
-    private final boolean isEnabled;
     private final AprilTagCamera[] aprilTagCameras;
     private final GTSAMPoseEstimatorIO gtsamPoseEstimatorIO;
     private final GTSAMPoseEstimatorInputsAutoLogged inputs = new GTSAMPoseEstimatorInputsAutoLogged();
@@ -83,15 +82,13 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private byte[] decodedResultMessage = null;
 
     /**
-     * Creates the GTSAM side of the pose estimation. When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, it creates
-     * no IO (whose runner would start a solver thread), and every method then does nothing.
+     * Creates the GTSAM side of the pose estimation.
      *
      * @param aprilTagCameras the cameras whose tag frames the localizer uses, each with its index as its ID
      */
     public GTSAMPoseEstimator(AprilTagCamera... aprilTagCameras) {
-        this.isEnabled = RobotPoseEstimatorConstants.GTSAM_LOCALIZER_ENABLED;
         this.aprilTagCameras = aprilTagCameras;
-        this.gtsamPoseEstimatorIO = isEnabled ? GTSAMPoseEstimatorIO.generateIO() : null;
+        this.gtsamPoseEstimatorIO = GTSAMPoseEstimatorIO.generateIO();
     }
 
     /**
@@ -102,9 +99,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
      * @param timestamps           the time of each sample, on the robot clock
      */
     public void updateOdometry(SwerveModulePosition[][] swerveWheelPositions, Rotation2d[] gyroRotations, double[] timestamps) {
-        if (!isEnabled)
-            return;
-
         final List<OdometryStep> steps = odometryStepBuilder.addSamples(
                 swerveWheelPositions,
                 gyroRotations,
@@ -126,9 +120,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
      * @param existingEstimatorPose the existing estimator's pose this cycle
      */
     public void update(Pose2d existingEstimatorPose) {
-        if (!isEnabled)
-            return;
-
         final double cycleTimeSeconds = getCurrentTimeSeconds();
         if (Double.isNaN(firstCycleTimeSeconds))
             firstCycleTimeSeconds = cycleTimeSeconds;
@@ -160,9 +151,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
      * @param newPose the robot's pose now
      */
     public void resetPose(Pose2d newPose) {
-        if (!isEnabled)
-            return;
-
         odometryStepBuilder.expectGyroJump(getResetTimeSeconds());
         addReset(newPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
     }
@@ -174,9 +162,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
      * @param currentEstimatedPose the robot's estimated pose now, whose position is kept
      */
     public void resetHeading(Rotation2d newHeading, Pose2d currentEstimatedPose) {
-        if (!isEnabled)
-            return;
-
         final double translationStandardDeviation = GTSAMPoseEstimatorConstants.HEADING_RESET_TRANSLATION_STANDARD_DEVIATION_METERS;
         final double headingStandardDeviation = GTSAMPoseEstimatorConstants.HEADING_RESET_HEADING_STANDARD_DEVIATION_RADIANS;
         addReset(
@@ -206,8 +191,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
 
     @Override
     public void close() {
-        if (isEnabled)
-            gtsamPoseEstimatorIO.close();
+        gtsamPoseEstimatorIO.close();
     }
 
     private void addCameraInputs() {

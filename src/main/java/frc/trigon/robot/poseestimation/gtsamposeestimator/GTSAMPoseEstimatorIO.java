@@ -5,14 +5,18 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import frc.trigon.lib.hardware.RobotHardwareStats;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.io.GTSAMPoseEstimatorIOReal;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.io.GTSAMPoseEstimatorIOReplay;
+import frc.trigon.robot.poseestimation.robotposeestimator.RobotPoseEstimatorConstants;
 import org.littletonrobotics.junction.AutoLog;
 
 /**
  * The GTSAM localizer's IO. The real IO runs the localizer on a solver thread, so which result is finished in a given cycle depends on
- * timing, and that is why the runner's status is a logged input. In replay, the logged status is read back instead.
+ * timing, and that is why the runner's status is a logged input. In replay, the logged status is read back instead. This base IO does
+ * nothing, and is the one used when {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false.
  */
 public class GTSAMPoseEstimatorIO implements AutoCloseable {
     static GTSAMPoseEstimatorIO generateIO() {
+        if (!RobotPoseEstimatorConstants.GTSAM_LOCALIZER_ENABLED)
+            return new GTSAMPoseEstimatorIO();
         if (RobotHardwareStats.isReplay())
             return new GTSAMPoseEstimatorIOReplay(
                     GTSAMPoseEstimatorConstants.SHOULD_RESOLVE_IN_REPLAY,
