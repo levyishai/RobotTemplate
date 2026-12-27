@@ -120,7 +120,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         if (config == null && shouldStart(cycleTimeSeconds))
             startLocalizer(wasResetBeforeStart ? existingEstimatorPose : null);
         else if (config != null && hasNewCameraCalibration())
-            startLocalizer(gtsamPose);
+            startLocalizer(isUsingGTSAM ? gtsamPose : existingEstimatorPose);
 
         gtsamPoseEstimatorIO.updateInputs(inputs);
         Logger.processInputs(GTSAMPoseEstimatorConstants.LOGGING_PATH + "Inputs", inputs);
@@ -208,8 +208,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     /**
      * Starts the localizer with the cameras' newest calibrations, replacing a running one. The first start resets to the existing
      * estimator's pose when a reset was made before it, since that estimator has tracked the robot since the reset. A restart for a new
-     * camera calibration resets to the localizer's own newest pose, and a restart the fallback policy asks for, to the existing
-     * estimator's pose.
+     * camera calibration resets to the pose the robot uses, and a restart the fallback policy asks for, to the existing estimator's pose.
      *
      * @param resetPose the pose the started localizer is reset to, or null for no reset
      */
