@@ -41,27 +41,12 @@ public class GTSAMPoseEstimatorIO implements AutoCloseable {
     protected void updateInputs(GTSAMPoseEstimatorInputsAutoLogged inputs) {
     }
 
-    /**
-     * For tests: makes the next batch fail inside the native code.
-     */
-    protected void injectNativeFault() {
-    }
-
-    /**
-     * For tests: makes the solver take this long for its next batch, which the runner reports as a stall.
-     *
-     * @param seconds the delay
-     */
-    protected void injectSolverDelay(double seconds) {
-    }
-
     @Override
     public void close() {
     }
 
     @AutoLog
     public static class GTSAMPoseEstimatorInputs {
-        public boolean isStarted = false;
         public byte[] latestResultMessage = new byte[0];
         public boolean isStalled = false;
         public boolean isOverloaded = false;
@@ -74,7 +59,6 @@ public class GTSAMPoseEstimatorIO implements AutoCloseable {
         public String faultCode = "NONE";
         public String faultMessage = "";
         public String batchFileError = "";
-        public boolean wasVisionDropped = false;
         public boolean wasBatchDropped = false;
         public String mapText = "";
         public String[] warnings = new String[0];

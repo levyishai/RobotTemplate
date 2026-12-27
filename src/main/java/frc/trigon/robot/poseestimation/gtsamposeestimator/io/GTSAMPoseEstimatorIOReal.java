@@ -11,7 +11,7 @@ import frc.trigon.robot.poseestimation.gtsamposeestimator.GTSAMPoseEstimatorInpu
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -21,28 +21,20 @@ import java.util.concurrent.CompletableFuture;
 public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     private final GTSAMAsyncRunner runner = new GTSAMAsyncRunner();
     private final Path mapFilePath;
+    private final List<String> warnings = new ArrayList<>();
     private String mapText = "";
-    private boolean isStarted = false;
     private SubmitReport latestSubmitReport = new SubmitReport(false, false);
     private CompletableFuture<List<String>> warningsFuture = null;
-    private String[] warnings = new String[0];
 
     public GTSAMPoseEstimatorIOReal(Path mapFilePath) {
         this.mapFilePath = mapFilePath;
     }
 
-    private static String[] concatenate(String[] first, String[] second) {
-        final String[] concatenated = Arrays.copyOf(first, first.length + second.length);
-        System.arraycopy(second, 0, concatenated, first.length, second.length);
-        return concatenated;
-    }
-
     @Override
     protected void start(GTSAMLocalizerConfig config) {
-        warnings = new String[0];
+        warnings.clear();
         mapText = readMapText();
         runner.start(config, mapText);
-        isStarted = true;
         warningsFuture = runner.getWarnings();
     }
 
@@ -54,7 +46,6 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     @Override
     protected void updateInputs(GTSAMPoseEstimatorInputsAutoLogged inputs) {
         final RunnerStatus status = runner.getStatus();
-        inputs.isStarted = isStarted;
         inputs.latestResultMessage = status.latestResultMessage() == null ? new byte[0] : status.latestResultMessage();
         inputs.isStalled = status.isStalled();
         inputs.isOverloaded = status.isOverloaded();
@@ -67,20 +58,9 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
         inputs.faultCode = status.faultCode().name();
         inputs.faultMessage = status.faultMessage();
         inputs.batchFileError = status.batchFileError();
-        inputs.wasVisionDropped = latestSubmitReport.wasVisionDropped();
         inputs.wasBatchDropped = latestSubmitReport.wasBatchDropped();
         inputs.mapText = mapText;
         inputs.warnings = getWarnings();
-    }
-
-    @Override
-    protected void injectNativeFault() {
-        runner.injectNativeFault();
-    }
-
-    @Override
-    protected void injectSolverDelay(double seconds) {
-        runner.injectSolverDelay(seconds);
     }
 
     @Override
@@ -88,24 +68,27 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
         runner.close();
     }
 
+    /**
+     * @return the map file's warnings and, once the runner has them, the localizer's warnings about its config and map
+     */
     private String[] getWarnings() {
         if (warningsFuture != null && warningsFuture.isDone()) {
             if (!warningsFuture.isCompletedExceptionally())
-                warnings = concatenate(warnings, warningsFuture.join().toArray(new String[0]));
+                warnings.addAll(warningsFuture.join());
             warningsFuture = null;
         }
-        return warnings;
+        return warnings.toArray(new String[0]);
     }
 
     private String readMapText() {
         if (!Files.exists(mapFilePath)) {
-            warnings = new String[]{"There is no map file at " + mapFilePath + ", so the field layout is used"};
+            warnings.add("There is no map file at " + mapFilePath + ", so the field layout is used");
             return "";
         }
         try {
             return Files.readString(mapFilePath);
         } catch (IOException exception) {
-            warnings = new String[]{"The map file " + mapFilePath + " could not be read, so the field layout is used: " + exception};
+            warnings.add("The map file " + mapFilePath + " could not be read, so the field layout is used: " + exception);
             return "";
         }
     }

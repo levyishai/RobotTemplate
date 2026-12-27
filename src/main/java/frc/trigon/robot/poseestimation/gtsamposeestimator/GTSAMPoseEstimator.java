@@ -1,7 +1,6 @@
 package frc.trigon.robot.poseestimation.gtsamposeestimator;
 
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
-import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
 import com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder;
 import com.levyishai.gtsamlocalizer.GTSAMSmartPoseProvider;
@@ -82,7 +81,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private EstimationReport latestEstimationReport = null;
     private PoseReset resetInSubmittedBatch = null;
     private byte[] decodedResultMessage = null;
-    private String hashedMapText = null, mapHash = "";
 
     /**
      * Creates the GTSAM side of the pose estimation. When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, it creates
@@ -206,24 +204,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         return poseProvider.getPoseAt(latestResult, timestampSeconds).map(Pose3d::toPose2d).orElse(existingEstimatorSample);
     }
 
-    /**
-     * For tests: makes the localizer's next batch fail inside the native code.
-     */
-    public void injectNativeFault() {
-        if (isEnabled)
-            gtsamPoseEstimatorIO.injectNativeFault();
-    }
-
-    /**
-     * For tests: makes the solver take this long for its next batch, which shows as a stall.
-     *
-     * @param seconds the delay
-     */
-    public void injectSolverDelay(double seconds) {
-        if (isEnabled)
-            gtsamPoseEstimatorIO.injectSolverDelay(seconds);
-    }
-
     @Override
     public void close() {
         if (isEnabled)
@@ -260,6 +240,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private void startLocalizer(Pose2d existingEstimatorPose) {
         config = createConfig();
         gtsamPoseEstimatorIO.start(config);
+        Logger.recordOutput(GTSAMPoseEstimatorConstants.LOGGING_PATH + "LibraryVersion", GTSAMLocalizerVersion.VERSION);
         if (newestReset != null)
             addReset(existingEstimatorPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
     }
@@ -417,14 +398,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         }
     }
 
-    private String getMapHash() {
-        if (!inputs.mapText.equals(hashedMapText)) {
-            hashedMapText = inputs.mapText;
-            mapHash = GTSAMLocalizer.calculateMapHash(hashedMapText);
-        }
-        return mapHash;
-    }
-
     private double[] getGyroThreadedSignal(Pigeon2Signal signal) {
         final double[] values = RobotContainer.SWERVE.getThreadedGyroSignal(signal);
         return values == null ? new double[0] : values;
@@ -450,8 +423,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         Logger.recordOutput(path + "RestartCount", fallbackPolicy.getRestartCount());
         Logger.recordOutput(path + "IsWaitingForCameraCalibration", config == null);
         Logger.recordOutput(path + "ConfiguredCameraIDs", config == null ? new int[0] : config.cameras.keySet().stream().mapToInt(Integer::intValue).toArray());
-        Logger.recordOutput(path + "LibraryVersion", GTSAMLocalizerVersion.VERSION);
-        Logger.recordOutput(path + "MapHash", getMapHash());
         Logger.recordOutput(path + "OdometryQuality/KinematicResidualMeters", odometryStepBuilder.getLatestKinematicResidualMeters());
         Logger.recordOutput(path + "OdometryQuality/YawMismatchRadians", odometryStepBuilder.getLatestYawMismatchRadians());
         Logger.recordOutput(path + "OdometryQuality/IsCollisionDetected", odometryStepBuilder.wasCollisionDetected());
