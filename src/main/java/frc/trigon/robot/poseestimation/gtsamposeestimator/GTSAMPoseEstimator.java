@@ -70,7 +70,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private GTSAMLocalizerConfig config = null;
     private GTSAMCycleBatch batch = null;
     private long cycleID = 0;
-    private PoseReset newestReset = null;
+    private boolean wasResetBeforeStart = false;
     private double firstCycleTimeSeconds = Double.NaN;
     private GTSAMLocalizerResult latestResult = null;
     private FallbackDecision latestDecision = null;
@@ -125,19 +125,17 @@ public class GTSAMPoseEstimator implements AutoCloseable {
             firstCycleTimeSeconds = cycleTimeSeconds;
         addCameraInputs();
         if (config == null && shouldStart(cycleTimeSeconds))
-            startLocalizer(existingEstimatorPose);
+            startLocalizer(wasResetBeforeStart ? existingEstimatorPose : null);
         else if (config != null && hasNewCameraCalibration())
-            restartWithNewCameraCalibrations();
+            startLocalizer(gtsamPose);
 
         gtsamPoseEstimatorIO.updateInputs(inputs);
         Logger.processInputs(GTSAMPoseEstimatorConstants.LOGGING_PATH + "Inputs", inputs);
         latestResult = decodeResult(inputs.latestResultMessage);
         resendResetOfDroppedBatch();
         latestDecision = fallbackPolicy.update(shouldUseGTSAM.get(), createRunnerStatus());
-        if (latestDecision.shouldRestart() && config != null) {
-            gtsamPoseEstimatorIO.start(config);
-            addReset(existingEstimatorPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
-        }
+        if (latestDecision.shouldRestart() && config != null)
+            startLocalizer(existingEstimatorPose);
 
         submitBatch();
         gtsamPose = poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d).orElse(null);
@@ -218,15 +216,19 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     }
 
     /**
-     * Starts the localizer. A reset made before the start is stamped with its own time, which may be older than the localizer can use,
-     * so it is replaced by one from the existing estimator, which has tracked the robot since that reset.
+     * Starts the localizer with the cameras' newest calibrations, replacing a running one. The first start resets to the existing
+     * estimator's pose when a reset was made before it, since that estimator has tracked the robot since the reset. A restart for a new
+     * camera calibration resets to the localizer's own newest pose, and a restart the fallback policy asks for, to the existing
+     * estimator's pose.
+     *
+     * @param resetPose the pose the started localizer is reset to, or null for no reset
      */
-    private void startLocalizer(Pose2d existingEstimatorPose) {
+    private void startLocalizer(Pose2d resetPose) {
         config = createConfig();
         gtsamPoseEstimatorIO.start(config);
         Logger.recordOutput(GTSAMPoseEstimatorConstants.LOGGING_PATH + "LibraryVersion", GTSAMLocalizerVersion.VERSION);
-        if (newestReset != null)
-            addReset(existingEstimatorPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
+        if (resetPose != null)
+            addReset(resetPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
     }
 
     /**
@@ -242,17 +244,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
                 return true;
         }
         return false;
-    }
-
-    /**
-     * Restarts the localizer with the new calibrations, from its own newest pose when it has one.
-     */
-    private void restartWithNewCameraCalibrations() {
-        final Pose2d currentPose = gtsamPose;
-        config = createConfig();
-        gtsamPoseEstimatorIO.start(config);
-        if (currentPose != null)
-            addReset(currentPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
     }
 
     private GTSAMLocalizerResult decodeResult(byte[] resultMessage) {
@@ -314,32 +305,35 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     }
 
     /**
-     * Hands the cycle's batch to the localizer once it started. Before that, the batch is dropped, except for its newest reset, which
-     * waits for the first batch the localizer gets.
+     * Hands the cycle's batch to the localizer once it started. Before that, the batch is dropped.
      */
     private void submitBatch() {
         final GTSAMCycleBatch closedBatch = getBatch();
         batch = null;
         cycleID++;
-        if (config != null) {
-            gtsamPoseEstimatorIO.submit(closedBatch);
-            resetInSubmittedBatch = closedBatch.getResets().isEmpty() ? null : closedBatch.getResets().get(closedBatch.getResets().size() - 1);
-            newestReset = null;
-        } else if (newestReset != null) {
-            getBatch().addReset(newestReset);
-            poseProvider.addReset(cycleID, newestReset);
-        }
+        if (config == null)
+            return;
+
+        gtsamPoseEstimatorIO.submit(closedBatch);
+        resetInSubmittedBatch = closedBatch.getResets().isEmpty() ? null : closedBatch.getResets().get(closedBatch.getResets().size() - 1);
     }
 
     /**
      * Adds a reset to the cycle's batch, stamped with the newest odometry time, since the pose it sets is the robot's pose at the newest
      * odometry sample. The robot's pose takes it at once, so code that resets and then reads the pose gets the new one.
+     * <p>
+     * Before the localizer starts, a reset is only remembered: its time may be older than the started localizer can use, so the start
+     * resets to the existing estimator's pose instead.
      */
     private void addReset(Pose2d pose, PoseStandardDeviations standardDeviations) {
+        if (config == null) {
+            wasResetBeforeStart = true;
+            return;
+        }
+
         final PoseReset reset = new PoseReset(getResetTimeSeconds(), new Pose3d(pose), standardDeviations);
         getBatch().addReset(reset);
         poseProvider.addReset(cycleID, reset);
-        newestReset = reset;
         if (isUsingGTSAM)
             gtsamPose = pose;
     }
