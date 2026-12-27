@@ -242,6 +242,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         for (Map.Entry<Integer, Pose3d> entry : FieldConstants.TAG_ID_TO_POSE.entrySet())
             newConfig.tags.put(entry.getKey(), new TagConfig(entry.getValue()));
         newConfig.tagEstimation = GTSAMPoseEstimatorConstants.TAG_ESTIMATION_CONFIG;
+        newConfig.swerveModuleLocations = SwerveConstants.KINEMATICS.getModules();
 
         for (int cameraID = 0; cameraID < aprilTagCameras.length; cameraID++) {
             final CameraConfig cameraConfig = createCameraConfig(cameraID);

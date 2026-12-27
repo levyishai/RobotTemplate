@@ -66,7 +66,10 @@ public class GTSAMPoseEstimatorConstants {
     /**
      * Sets the odometry step config's values that differ from the library's defaults. The calibration tool's --fit-noise report prints
      * them as lines to paste here, with odometryStepConfig renamed to {@link #ODOMETRY_STEP_CONFIG}.
+     * <p>
+     * The slip rejection's speed gave the most accurate odometry on 32 recorded matches of two robots, and 0.4 to 0.7 is about as good.
      */
     private static void configureOdometryStepConfig() {
+        ODOMETRY_STEP_CONFIG.moduleSlipRejectionSpeedMetersPerSecond = 0.5;
     }
 }
