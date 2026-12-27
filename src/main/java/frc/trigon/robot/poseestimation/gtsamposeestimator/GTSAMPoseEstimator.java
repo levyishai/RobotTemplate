@@ -77,7 +77,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private Pose2d gtsamPose = null;
     private boolean isUsingGTSAM = false;
     private double lastCovarianceLogTimeSeconds = Double.NEGATIVE_INFINITY;
-    private EstimationReport latestEstimationReport = null;
     private PoseReset resetInSubmittedBatch = null;
     private byte[] decodedResultMessage = null;
 
@@ -160,11 +159,9 @@ public class GTSAMPoseEstimator implements AutoCloseable {
      * @param currentEstimatedPose the robot's estimated pose now, whose position is kept
      */
     public void resetHeading(Rotation2d newHeading, Pose2d currentEstimatedPose) {
-        final double translationStandardDeviation = GTSAMPoseEstimatorConstants.HEADING_RESET_TRANSLATION_STANDARD_DEVIATION_METERS;
-        final double headingStandardDeviation = GTSAMPoseEstimatorConstants.HEADING_RESET_HEADING_STANDARD_DEVIATION_RADIANS;
         addReset(
                 new Pose2d(currentEstimatedPose.getTranslation(), newHeading),
-                new PoseStandardDeviations(translationStandardDeviation, translationStandardDeviation, 0.01, 0.01, 0.01, headingStandardDeviation)
+                GTSAMPoseEstimatorConstants.HEADING_RESET_STANDARD_DEVIATIONS
         );
     }
 
@@ -435,9 +432,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
             Logger.recordOutput(path + "Covariance", latestResult.covariance().stream().mapToDouble(Double::doubleValue).toArray());
             lastCovarianceLogTimeSeconds = cycleTimeSeconds;
         }
-        latestResult.estimationReport().ifPresent(report -> latestEstimationReport = report);
-        if (latestEstimationReport != null)
-            logMap(path + "Map/", latestEstimationReport);
+        latestResult.estimationReport().ifPresent(report -> logMap(path + "Map/", report));
     }
 
     private void logFrameReports(String path, List<FrameReport> frameReports) {
@@ -450,7 +445,8 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     }
 
     /**
-     * Logs the learned tag poses, for AdvantageScope's 3D field, and how far each moved from where it started.
+     * Logs the learned tag poses, for AdvantageScope's 3D field, and how far each moved from where it started. It is called only for a
+     * result that carries a report, since a logged output keeps its value until it is logged again.
      */
     private void logMap(String path, EstimationReport report) {
         final List<Pose3d> tagPoses = new ArrayList<>();

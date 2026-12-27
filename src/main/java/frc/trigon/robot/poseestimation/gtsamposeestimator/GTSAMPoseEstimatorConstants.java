@@ -37,8 +37,9 @@ public class GTSAMPoseEstimatorConstants {
     static final PoseStandardDeviations POSE_RESET_STANDARD_DEVIATIONS = new PoseStandardDeviations(
             0.05, 0.05, 0.01, 0.01, 0.01, Math.toRadians(2)
     );
-    static final double HEADING_RESET_TRANSLATION_STANDARD_DEVIATION_METERS = 0.25;
-    static final double HEADING_RESET_HEADING_STANDARD_DEVIATION_RADIANS = Math.toRadians(1);
+    static final PoseStandardDeviations HEADING_RESET_STANDARD_DEVIATIONS = new PoseStandardDeviations(
+            0.25, 0.25, 0.01, 0.01, 0.01, Math.toRadians(1)
+    );
     static final double POSE_HISTORY_SECONDS = 1.5;
     static final double COVARIANCE_LOGGING_INTERVAL_SECONDS = 0.1;
 
