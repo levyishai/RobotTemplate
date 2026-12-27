@@ -41,7 +41,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Runs the GTSAM localizer next to the existing pose estimator, and decides each cycle which of the two poses the robot uses.
@@ -52,7 +51,7 @@ import java.util.TreeMap;
  * keeps running all the time, so falling back is instant.
  * <p>
  * When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, every method does nothing or returns the existing
- * estimator's value, nothing native is loaded, and nothing is logged.
+ * estimator's value, nothing native is loaded, and nothing is logged but the dashboard switch.
  */
 public class GTSAMPoseEstimator implements AutoCloseable {
     private final boolean isEnabled;
@@ -61,8 +60,15 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private final GTSAMPoseEstimatorInputsAutoLogged inputs = new GTSAMPoseEstimatorInputsAutoLogged();
     private final GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
     private final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(GTSAMPoseEstimatorConstants.POSE_HISTORY_SECONDS);
-    private final GTSAMOdometryStepBuilder odometryStepBuilder;
-    private final LoggedNetworkBoolean shouldUseGTSAM;
+    private final GTSAMOdometryStepBuilder odometryStepBuilder = new GTSAMOdometryStepBuilder(
+            SwerveConstants.KINEMATICS.getModules(),
+            GTSAMPoseEstimatorConstants.ODOMETRY_STEP_CONFIG
+    );
+    private final LoggedNetworkBoolean shouldUseGTSAM = new LoggedNetworkBoolean(
+            GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_DASHBOARD_KEY,
+            GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_BY_DEFAULT
+    );
+    /** The running localizer's settings, null until it starts. */
     private GTSAMLocalizerConfig config = null;
     private GTSAMCycleBatch batch = null;
     private long cycleID = 0;
@@ -74,14 +80,13 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     private boolean isUsingGTSAM = false;
     private double lastCovarianceLogTimeSeconds = Double.NEGATIVE_INFINITY;
     private EstimationReport latestEstimationReport = null;
-    private final Map<Integer, double[]> configuredCalibrations = new TreeMap<>();
     private PoseReset resetInSubmittedBatch = null;
     private byte[] decodedResultMessage = null;
     private String hashedMapText = null, mapHash = "";
 
     /**
      * Creates the GTSAM side of the pose estimation. When {@link RobotPoseEstimatorConstants#GTSAM_LOCALIZER_ENABLED} is false, it creates
-     * nothing else: no IO (whose runner would start a solver thread), no dashboard switch, and every method then does nothing.
+     * no IO (whose runner would start a solver thread), and every method then does nothing.
      *
      * @param aprilTagCameras the cameras whose tag frames the localizer uses, each with its index as its ID
      */
@@ -89,14 +94,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         this.isEnabled = RobotPoseEstimatorConstants.GTSAM_LOCALIZER_ENABLED;
         this.aprilTagCameras = aprilTagCameras;
         this.gtsamPoseEstimatorIO = isEnabled ? GTSAMPoseEstimatorIO.generateIO() : null;
-        this.odometryStepBuilder = isEnabled ? new GTSAMOdometryStepBuilder(
-                SwerveConstants.KINEMATICS.getModules(),
-                GTSAMPoseEstimatorConstants.ODOMETRY_STEP_CONFIG
-        ) : null;
-        this.shouldUseGTSAM = isEnabled ? new LoggedNetworkBoolean(
-                GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_DASHBOARD_KEY,
-                GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_BY_DEFAULT
-        ) : null;
     }
 
     /**
@@ -273,9 +270,10 @@ public class GTSAMPoseEstimator implements AutoCloseable {
      */
     private boolean hasNewCameraCalibration() {
         for (int cameraID = 0; cameraID < aprilTagCameras.length; cameraID++) {
-            final AprilTagCameraIO.AprilTagCameraInputs cameraInputs = aprilTagCameras[cameraID].getInputs();
-            if (CameraInputsConverter.hasCalibration(cameraInputs) &&
-                    !Arrays.equals(configuredCalibrations.get(cameraID), getCalibration(cameraInputs)))
+            if (!CameraInputsConverter.hasCalibration(aprilTagCameras[cameraID].getInputs()))
+                continue;
+            final CameraConfig runningCameraConfig = config.cameras.get(cameraID);
+            if (runningCameraConfig == null || !Arrays.equals(runningCameraConfig.intrinsics, createCameraConfig(cameraID).intrinsics))
                 return true;
         }
         return false;
@@ -290,12 +288,6 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         gtsamPoseEstimatorIO.start(config);
         if (currentPose != null)
             addReset(currentPose, GTSAMPoseEstimatorConstants.POSE_RESET_STANDARD_DEVIATIONS);
-    }
-
-    private double[] getCalibration(AprilTagCameraIO.AprilTagCameraInputs cameraInputs) {
-        final double[] calibration = Arrays.copyOf(cameraInputs.cameraMatrix, cameraInputs.cameraMatrix.length + cameraInputs.distortionCoefficients.length);
-        System.arraycopy(cameraInputs.distortionCoefficients, 0, calibration, cameraInputs.cameraMatrix.length, cameraInputs.distortionCoefficients.length);
-        return calibration;
     }
 
     private GTSAMLocalizerResult decodeResult(byte[] resultMessage) {
@@ -332,19 +324,28 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         newConfig.tagEstimation = GTSAMPoseEstimatorConstants.TAG_ESTIMATION_CONFIG;
 
         for (int cameraID = 0; cameraID < aprilTagCameras.length; cameraID++) {
-            final AprilTagCamera aprilTagCamera = aprilTagCameras[cameraID];
-            if (CameraInputsConverter.hasCalibration(aprilTagCamera.getInputs()))
-                configuredCalibrations.put(cameraID, getCalibration(aprilTagCamera.getInputs()));
-            final double[] calibration = configuredCalibrations.get(cameraID);
-            if (calibration == null)
-                continue;
-            final CameraConfig cameraConfig = new CameraConfig();
-            cameraConfig.robotToCamera = aprilTagCamera.getDynamicCameraTransform().get3dRobotCenterToCamera(0);
-            cameraConfig.setIntrinsics(Arrays.copyOfRange(calibration, 0, 9), Arrays.copyOfRange(calibration, 9, 17));
-            cameraConfig.pixelStandardDeviation = GTSAMPoseEstimatorConstants.PIXEL_STANDARD_DEVIATION;
-            newConfig.cameras.put(cameraID, cameraConfig);
+            final CameraConfig cameraConfig = createCameraConfig(cameraID);
+            if (cameraConfig != null)
+                newConfig.cameras.put(cameraID, cameraConfig);
         }
         return newConfig;
+    }
+
+    /**
+     * @return the camera's settings with the calibration it reports; for a camera that reports none now (disconnected), the running
+     * localizer's settings for it; null for a camera that has never reported one
+     */
+    private CameraConfig createCameraConfig(int cameraID) {
+        final AprilTagCamera aprilTagCamera = aprilTagCameras[cameraID];
+        final AprilTagCameraIO.AprilTagCameraInputs cameraInputs = aprilTagCamera.getInputs();
+        if (!CameraInputsConverter.hasCalibration(cameraInputs))
+            return config == null ? null : config.cameras.get(cameraID);
+
+        final CameraConfig cameraConfig = new CameraConfig();
+        cameraConfig.robotToCamera = aprilTagCamera.getDynamicCameraTransform().get3dRobotCenterToCamera(0);
+        cameraConfig.setIntrinsics(cameraInputs.cameraMatrix, cameraInputs.distortionCoefficients);
+        cameraConfig.pixelStandardDeviation = GTSAMPoseEstimatorConstants.PIXEL_STANDARD_DEVIATION;
+        return cameraConfig;
     }
 
     /**
@@ -448,7 +449,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         Logger.recordOutput(path + "FallbackReason", latestDecision.reason().name());
         Logger.recordOutput(path + "RestartCount", fallbackPolicy.getRestartCount());
         Logger.recordOutput(path + "IsWaitingForCameraCalibration", config == null);
-        Logger.recordOutput(path + "ConfiguredCameraIDs", configuredCalibrations.keySet().stream().mapToInt(Integer::intValue).toArray());
+        Logger.recordOutput(path + "ConfiguredCameraIDs", config == null ? new int[0] : config.cameras.keySet().stream().mapToInt(Integer::intValue).toArray());
         Logger.recordOutput(path + "LibraryVersion", GTSAMLocalizerVersion.VERSION);
         Logger.recordOutput(path + "MapHash", getMapHash());
         Logger.recordOutput(path + "OdometryQuality/KinematicResidualMeters", odometryStepBuilder.getLatestKinematicResidualMeters());
