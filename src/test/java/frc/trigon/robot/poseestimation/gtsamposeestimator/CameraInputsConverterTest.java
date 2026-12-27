@@ -240,6 +240,31 @@ class CameraInputsConverterTest {
         assertTrue(CameraInputsConverter.createPoseCandidate(0, nearOnly, STATIC_TRANSFORM).isPresent());
     }
 
+    /**
+     * The far-tag check reads the newest frame's tags from the end of the logged arrays. Arrays cut short, as in a corrupted log, skip the
+     * check instead of throwing an exception.
+     */
+    @Test
+    void truncatedArraysSkipTheFarTagCheckInsteadOfAnException() {
+        final PhotonTrackedTarget farTag = createSquareTag(5, GTSAMPoseEstimatorConstants.MAXIMUM_TAG_DISTANCE_METERS + 1);
+        final AprilTagCameraIO.AprilTagCameraInputs missingTagIDs = createInputs(List.of(createResult(1.6, farTag, farTag)));
+        final AprilTagCameraIO.AprilTagCameraInputs missingCorners = createInputs(List.of(createResult(1.6, farTag, farTag)));
+        missingTagIDs.frameTagIDs = new int[1];
+        missingCorners.frameTagCornersPixels = new double[4];
+        for (final AprilTagCameraIO.AprilTagCameraInputs inputs : List.of(missingTagIDs, missingCorners)) {
+            inputs.cameraMatrix = CAMERA_MATRIX;
+            inputs.distortionCoefficients = new double[8];
+            inputs.hasResult = true;
+            inputs.bestCameraSolvePNPPose = new Pose3d();
+            inputs.latestResultTimestampSeconds = 1.6;
+            inputs.poseAmbiguity = 0;
+            inputs.visibleTagIDs = new int[]{5, 5};
+        }
+
+        assertTrue(CameraInputsConverter.createPoseCandidate(0, missingTagIDs, STATIC_TRANSFORM).isPresent());
+        assertTrue(CameraInputsConverter.createPoseCandidate(0, missingCorners, STATIC_TRANSFORM).isPresent());
+    }
+
     @Test
     void calibrationNeedsTheMatrixAndTheEightCoefficients() {
         final AprilTagCameraIO.AprilTagCameraInputs inputs = new AprilTagCameraIO.AprilTagCameraInputs();

@@ -69,7 +69,7 @@ public class CameraInputsConverter {
                                                               DynamicCameraTransform dynamicCameraTransform) {
         if (!inputs.hasResult || inputs.bestCameraSolvePNPPose == null || inputs.visibleTagIDs.length == 0)
             return Optional.empty();
-        if (hasFarTag(inputs, inputs.latestResultTimestampSeconds))
+        if (hasFarTagInNewestFrame(inputs))
             return Optional.empty();
 
         final double timeSeconds = inputs.latestResultTimestampSeconds;
@@ -93,20 +93,20 @@ public class CameraInputsConverter {
     }
 
     /**
-     * @return whether the frame captured at the time has a tag the far-tag cutoff leaves out
+     * @return whether the newest frame, which is the one the camera's solve came from and whose tags are the last ones logged, has a tag
+     * the far-tag cutoff leaves out
      */
-    private static boolean hasFarTag(AprilTagCameraIO.AprilTagCameraInputs inputs, double captureTimeSeconds) {
-        int firstTagIndex = 0;
-        for (int frameIndex = 0; frameIndex < inputs.tagCountsPerFrame.length; frameIndex++) {
-            final int tagCount = inputs.tagCountsPerFrame[frameIndex];
-            if (frameIndex < inputs.frameTimestampsSeconds.length && Math.abs(inputs.frameTimestampsSeconds[frameIndex] - captureTimeSeconds) < 1e-6 &&
-                    tagCount > 0 && hasTags(inputs, firstTagIndex, tagCount)) {
-                for (int tagIndex = firstTagIndex; tagIndex < firstTagIndex + tagCount; tagIndex++)
-                    if (isTooFar(inputs, getCornersPixels(inputs, tagIndex)))
-                        return true;
-            }
-            firstTagIndex += tagCount;
-        }
+    private static boolean hasFarTagInNewestFrame(AprilTagCameraIO.AprilTagCameraInputs inputs) {
+        if (inputs.tagCountsPerFrame.length == 0)
+            return false;
+        final int tagCount = inputs.tagCountsPerFrame[inputs.tagCountsPerFrame.length - 1];
+        final int firstTagIndex = inputs.frameTagIDs.length - tagCount;
+        if (firstTagIndex < 0 || !hasTags(inputs, firstTagIndex, tagCount))
+            return false;
+
+        for (int tagIndex = firstTagIndex; tagIndex < inputs.frameTagIDs.length; tagIndex++)
+            if (isTooFar(inputs, getCornersPixels(inputs, tagIndex)))
+                return true;
         return false;
     }
 
