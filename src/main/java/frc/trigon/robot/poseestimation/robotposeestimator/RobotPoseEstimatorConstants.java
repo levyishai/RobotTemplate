@@ -1,7 +1,11 @@
 package frc.trigon.robot.poseestimation.robotposeestimator;
 
 public class RobotPoseEstimatorConstants {
-    public static final double ODOMETRY_FREQUENCY_HERTZ = 250;
+    /**
+     * How often the swerve's devices send the signals the odometry uses. The odometry itself runs once per robot loop with the newest ones, without the signal thread,
+     * since the test robot's swerve is on the roboRIO's CAN bus, where Phoenix can't wait for multiple signals.
+     */
+    public static final double ODOMETRY_FREQUENCY_HERTZ = 100;
     /**
      * Whether the GTSAM localizer runs next to the existing estimator. When false, the robot behaves exactly as without it.
      */

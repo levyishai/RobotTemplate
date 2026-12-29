@@ -24,7 +24,11 @@ import frc.trigon.robot.subsystems.swerve.Swerve;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
 
 public class RobotContainer {
-    public static final RobotPoseEstimator ROBOT_POSE_ESTIMATOR = new RobotPoseEstimator();
+    public static final RobotPoseEstimator ROBOT_POSE_ESTIMATOR = new RobotPoseEstimator(
+            CameraConstants.FRONT_LEFT_APRIL_TAG_CAMERA,
+            CameraConstants.FRONT_RIGHT_APRIL_TAG_CAMERA,
+            CameraConstants.REAR_APRIL_TAG_CAMERA
+    );
     public static final ObjectPoseEstimator OBJECT_POSE_ESTIMATOR = new ObjectPoseEstimator(
             CameraConstants.OBJECT_POSE_ESTIMATOR_DELETION_THRESHOLD_SECONDS,
             SimulatedGamePieceConstants.GamePieceType.GAME_PIECE_TYPE,

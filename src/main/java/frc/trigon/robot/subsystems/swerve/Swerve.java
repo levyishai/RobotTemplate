@@ -7,9 +7,9 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import edu.wpi.first.math.kinematics.SwerveModuleState;
 import edu.wpi.first.math.util.Units;
+import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.sysid.SysIdRoutineLog;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
-import frc.trigon.lib.hardware.phoenix6.Phoenix6SignalThread;
 import frc.trigon.lib.hardware.phoenix6.pigeon2.Pigeon2Gyro;
 import frc.trigon.lib.hardware.phoenix6.pigeon2.Pigeon2Signal;
 import frc.trigon.lib.utilities.flippable.Flippable;
@@ -17,7 +17,6 @@ import frc.trigon.lib.utilities.flippable.FlippablePose2d;
 import frc.trigon.lib.utilities.flippable.FlippableRotation2d;
 import frc.trigon.robot.RobotContainer;
 import frc.trigon.robot.constants.AutonomousConstants;
-import frc.trigon.robot.poseestimation.robotposeestimator.RobotPoseEstimatorConstants;
 import frc.trigon.robot.subsystems.MotorSubsystem;
 import frc.trigon.robot.subsystems.swerve.swervemodule.SwerveModule;
 import frc.trigon.robot.subsystems.swerve.swervemodule.SwerveModuleConstants;
@@ -27,12 +26,10 @@ import org.littletonrobotics.junction.Logger;
 public class Swerve extends MotorSubsystem {
     private final Pigeon2Gyro gyro = SwerveConstants.GYRO;
     private final SwerveModule[] swerveModules = SwerveConstants.SWERVE_MODULES;
-    private final Phoenix6SignalThread phoenix6SignalThread = Phoenix6SignalThread.getInstance();
     public Pose2d targetPathPlannerPose = new Pose2d();
 
     public Swerve() {
         setName("Swerve");
-        phoenix6SignalThread.setThreadFrequencyHertz(RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
     }
 
     @Override
@@ -58,13 +55,7 @@ public class Swerve extends MotorSubsystem {
 
     @Override
     public void updatePeriodically() {
-        Phoenix6SignalThread.QUEUES_LOCK.lock();
-        try {
-            updateHardware();
-        } finally {
-            Phoenix6SignalThread.QUEUES_LOCK.unlock();
-        }
-
+        updateHardware();
         updatePoseEstimatorStates();
         RobotContainer.ROBOT_POSE_ESTIMATOR.periodic();
     }
@@ -88,12 +79,8 @@ public class Swerve extends MotorSubsystem {
         return Rotation2d.fromDegrees(SwerveConstants.GYRO.getSignal(Pigeon2Signal.YAW));
     }
 
-    /**
-     * @param signal the gyro signal, which must be registered as threaded
-     * @return the signal's samples since the last update, at the odometry frequency, aligned with the odometry samples
-     */
-    public double[] getThreadedGyroSignal(Pigeon2Signal signal) {
-        return gyro.getThreadedSignal(signal);
+    public double getGyroSignal(Pigeon2Signal signal) {
+        return gyro.getSignal(signal);
     }
 
     public Translation2d getFieldRelativeVelocity() {
@@ -319,23 +306,17 @@ public class Swerve extends MotorSubsystem {
     }
 
     private void updatePoseEstimatorStates() {
-        final double[] odometryUpdatesYawDegrees = gyro.getThreadedSignal(Pigeon2Signal.YAW);
-        final int totalOdometryUpdates = odometryUpdatesYawDegrees.length;
-        final SwerveModulePosition[][] swerveWheelPositions = new SwerveModulePosition[totalOdometryUpdates][];
-        final Rotation2d[] gyroRotations = new Rotation2d[totalOdometryUpdates];
-
-        for (int i = 0; i < totalOdometryUpdates; i++) {
-            swerveWheelPositions[i] = getSwerveWheelPositions(i);
-            gyroRotations[i] = Rotation2d.fromDegrees(odometryUpdatesYawDegrees[i]);
-        }
-
-        RobotContainer.ROBOT_POSE_ESTIMATOR.updatePoseEstimatorOdometry(swerveWheelPositions, gyroRotations, phoenix6SignalThread.getLatestTimestamps());
+        RobotContainer.ROBOT_POSE_ESTIMATOR.updatePoseEstimatorOdometry(
+                new SwerveModulePosition[][]{getSwerveWheelPositions()},
+                new Rotation2d[]{getHeading()},
+                new double[]{Timer.getTimestamp()}
+        );
     }
 
-    private SwerveModulePosition[] getSwerveWheelPositions(int odometryUpdateIndex) {
+    private SwerveModulePosition[] getSwerveWheelPositions() {
         final SwerveModulePosition[] swerveModulePositions = new SwerveModulePosition[swerveModules.length];
         for (int i = 0; i < swerveModules.length; i++)
-            swerveModulePositions[i] = swerveModules[i].getOdometryPosition(odometryUpdateIndex);
+            swerveModulePositions[i] = swerveModules[i].getOdometryPosition();
         return swerveModulePositions;
     }
 
@@ -376,8 +357,6 @@ public class Swerve extends MotorSubsystem {
 
         for (SwerveModule currentModule : swerveModules)
             currentModule.updatePeriodically();
-
-        phoenix6SignalThread.updateLatestTimestamps();
     }
 
     @AutoLogOutput(key = "Swerve/CurrentStates")

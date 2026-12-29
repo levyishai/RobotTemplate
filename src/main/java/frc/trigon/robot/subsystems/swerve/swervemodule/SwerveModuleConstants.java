@@ -6,6 +6,7 @@ import com.ctre.phoenix6.signals.FeedbackSensorSourceValue;
 import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.SensorDirectionValue;
+import com.ctre.phoenix6.signals.StaticFeedforwardSignValue;
 import edu.wpi.first.math.system.plant.DCMotor;
 import edu.wpi.first.units.Units;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
@@ -15,8 +16,13 @@ import frc.trigon.robot.constants.AutonomousConstants;
 
 public class SwerveModuleConstants {
     private static final double
-            DRIVE_MOTOR_GEAR_RATIO = 6.03,//R1: 7.03, R2: 6.03, R3: 5.27
+            DRIVE_MOTOR_GEAR_RATIO = 6.026785714285714,//R1: 7.03, R2: 6.03, R3: 5.27
             STEER_MOTOR_GEAR_RATIO = 287.0 / 11.0;
+    private static final double DRIVE_MOTOR_ROTATIONS_PER_STEER_ROTATION = 3.857142857142857;
+    /**
+     * How many rotations the drive wheel turns when the module steers one rotation and the drive motor stands still. The simulated modules don't have this coupling.
+     */
+    static final double WHEEL_ROTATIONS_PER_STEER_ROTATION = RobotHardwareStats.isSimulation() ? 0 : DRIVE_MOTOR_ROTATIONS_PER_STEER_ROTATION / DRIVE_MOTOR_GEAR_RATIO;
     static final boolean ENABLE_FOC = true;
 
     private static final double
@@ -36,7 +42,7 @@ public class SwerveModuleConstants {
     );
 
     static final double VOLTAGE_COMPENSATION_SATURATION = 12;
-    static final double DRIVE_VELOCITY_REQUEST_UPDATE_FREQUENCY_HERTZ = 1000;
+    static final double DRIVE_VELOCITY_REQUEST_UPDATE_FREQUENCY_HERTZ = 100;//1000 is too much for the roboRIO's CAN bus
 
     /**
      * Creates a new SimpleMotorSimulation for the drive motor.
@@ -58,13 +64,13 @@ public class SwerveModuleConstants {
         return new SimpleMotorSimulation(STEER_MOTOR_GEARBOX, STEER_MOTOR_GEAR_RATIO, STEER_MOMENT_OF_INERTIA);
     }
 
-    static TalonFXConfiguration generateDriveMotorConfiguration() {
+    static TalonFXConfiguration generateDriveMotorConfiguration(boolean isInverted) {
         final TalonFXConfiguration config = new TalonFXConfiguration();
 
         config.Audio.BeepOnBoot = false;
         config.Audio.BeepOnConfig = false;
 
-        config.MotorOutput.Inverted = InvertedValue.CounterClockwise_Positive;
+        config.MotorOutput.Inverted = isInverted ? InvertedValue.Clockwise_Positive : InvertedValue.CounterClockwise_Positive;
         config.MotorOutput.NeutralMode = NeutralModeValue.Brake;
         config.Feedback.SensorToMechanismRatio = DRIVE_MOTOR_GEAR_RATIO;
 
@@ -73,15 +79,18 @@ public class SwerveModuleConstants {
         config.TorqueCurrent.PeakReverseTorqueCurrent = -driveMotorSlipCurrent;
         config.CurrentLimits.StatorCurrentLimit = driveMotorSlipCurrent;
         config.CurrentLimits.StatorCurrentLimitEnable = true;
+        config.CurrentLimits.SupplyCurrentLimit = 70;
+        config.CurrentLimits.SupplyCurrentLimitEnable = true;
 
         config.ClosedLoopRamps.TorqueClosedLoopRampPeriod = 0.1;
         config.OpenLoopRamps.VoltageOpenLoopRampPeriod = 0.1;
 
-        config.Slot0.kP = RobotHardwareStats.isSimulation() ? 0 : 0;
+        //Tuner X's gains are per rotation of the motor, and these are per rotation of the wheel
+        config.Slot0.kP = RobotHardwareStats.isSimulation() ? 0 : 0.1 * DRIVE_MOTOR_GEAR_RATIO;
         config.Slot0.kI = RobotHardwareStats.isSimulation() ? 0 : 0;
         config.Slot0.kD = RobotHardwareStats.isSimulation() ? 0 : 0;
         config.Slot0.kS = RobotHardwareStats.isSimulation() ? 0.016046 : 0;
-        config.Slot0.kV = RobotHardwareStats.isSimulation() ? 0.8774 : 0;
+        config.Slot0.kV = RobotHardwareStats.isSimulation() ? 0.8774 : 0.124 * DRIVE_MOTOR_GEAR_RATIO;
         config.Slot0.kA = RobotHardwareStats.isSimulation() ? 00.020691 : 0;
 
         config.Feedback.VelocityFilterTimeConstant = 0;
@@ -98,16 +107,19 @@ public class SwerveModuleConstants {
         config.MotorOutput.NeutralMode = NeutralModeValue.Brake;
         config.MotorOutput.Inverted = InvertedValue.CounterClockwise_Positive;
 
-        config.CurrentLimits.StatorCurrentLimit = RobotHardwareStats.isSimulation() ? 200 : 50;
+        config.CurrentLimits.StatorCurrentLimit = RobotHardwareStats.isSimulation() ? 200 : 60;
         config.CurrentLimits.StatorCurrentLimitEnable = true;
 
         config.Feedback.RotorToSensorRatio = STEER_MOTOR_GEAR_RATIO;
         config.Feedback.FeedbackSensorSource = FeedbackSensorSourceValue.FusedCANcoder;
         config.Feedback.FeedbackRemoteSensorID = feedbackRemoteSensorID;
 
-        config.Slot0.kP = RobotHardwareStats.isSimulation() ? 120 : 40;
+        config.Slot0.kP = RobotHardwareStats.isSimulation() ? 120 : 100;
         config.Slot0.kI = RobotHardwareStats.isSimulation() ? 0 : 0;
-        config.Slot0.kD = RobotHardwareStats.isSimulation() ? 0 : 0;
+        config.Slot0.kD = RobotHardwareStats.isSimulation() ? 0 : 0.5;
+        config.Slot0.kS = RobotHardwareStats.isSimulation() ? 0 : 0.1;
+        config.Slot0.kV = RobotHardwareStats.isSimulation() ? 0 : 2.49;
+        config.Slot0.StaticFeedforwardSign = StaticFeedforwardSignValue.UseClosedLoopSign;
         config.ClosedLoopGeneral.ContinuousWrap = true;
 
         return config;

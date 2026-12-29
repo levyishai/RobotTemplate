@@ -17,7 +17,7 @@ import frc.trigon.robot.poseestimation.robotposeestimator.RobotPoseEstimatorCons
 import frc.trigon.robot.subsystems.swerve.swervemodule.SwerveModule;
 
 public class SwerveConstants {
-    private static final int GYRO_ID = 0;
+    private static final int GYRO_ID = 1;
     private static final String GYRO_NAME = "SwerveGyro";
     static final Pigeon2Gyro GYRO = new Pigeon2Gyro(GYRO_ID, GYRO_NAME, RobotConstants.CANIVORE_NAME);
 
@@ -26,21 +26,42 @@ public class SwerveConstants {
             FRONT_RIGHT_ID = 2,
             REAR_LEFT_ID = 3,
             REAR_RIGHT_ID = 4;
+    private static final int
+            FRONT_LEFT_DRIVE_MOTOR_ID = 33,
+            FRONT_RIGHT_DRIVE_MOTOR_ID = 36,
+            REAR_LEFT_DRIVE_MOTOR_ID = 35,
+            REAR_RIGHT_DRIVE_MOTOR_ID = 34;
+    private static final int
+            FRONT_LEFT_STEER_MOTOR_ID = 2,
+            FRONT_RIGHT_STEER_MOTOR_ID = 4,
+            REAR_LEFT_STEER_MOTOR_ID = 3,
+            REAR_RIGHT_STEER_MOTOR_ID = 1;
+    private static final int
+            FRONT_LEFT_STEER_ENCODER_ID = 4,
+            FRONT_RIGHT_STEER_ENCODER_ID = 3,
+            REAR_LEFT_STEER_ENCODER_ID = 2,
+            REAR_RIGHT_STEER_ENCODER_ID = 1;
     private static final double
-            FRONT_LEFT_STEER_ENCODER_OFFSET_ROTATIONS = 0,
-            FRONT_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS = 0,
-            REAR_LEFT_STEER_ENCODER_OFFSET_ROTATIONS = 0,
-            REAR_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS = 0;
+            FRONT_LEFT_STEER_ENCODER_OFFSET_ROTATIONS = 0.189697265625,
+            FRONT_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS = -0.459716796875,
+            REAR_LEFT_STEER_ENCODER_OFFSET_ROTATIONS = 0.35009765625,
+            REAR_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS = 0.03369140625;
     private static final double//TODO:Calibrate
-            FRONT_LEFT_WHEEL_DIAMETER = 0.05 * 2,
-            FRONT_RIGHT_WHEEL_DIAMETER = 0.05 * 2,
-            REAR_LEFT_WHEEL_DIAMETER = 0.05 * 2,
-            REAR_RIGHT_WHEEL_DIAMETER = 0.05 * 2;
+            FRONT_LEFT_WHEEL_DIAMETER = 0.0508 * 2,
+            FRONT_RIGHT_WHEEL_DIAMETER = 0.0508 * 2,
+            REAR_LEFT_WHEEL_DIAMETER = 0.0508 * 2,
+            REAR_RIGHT_WHEEL_DIAMETER = 0.0508 * 2;
+    /**
+     * The encoder offsets were calibrated by Tuner X, which takes the right modules' forward as the drive motors' backward.
+     */
+    private static final boolean
+            ARE_LEFT_DRIVE_MOTORS_INVERTED = false,
+            ARE_RIGHT_DRIVE_MOTORS_INVERTED = true;
     static final SwerveModule[] SWERVE_MODULES = new SwerveModule[]{
-            new SwerveModule(FRONT_LEFT_ID, FRONT_LEFT_STEER_ENCODER_OFFSET_ROTATIONS, FRONT_LEFT_WHEEL_DIAMETER),
-            new SwerveModule(FRONT_RIGHT_ID, FRONT_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS, FRONT_RIGHT_WHEEL_DIAMETER),
-            new SwerveModule(REAR_LEFT_ID, REAR_LEFT_STEER_ENCODER_OFFSET_ROTATIONS, REAR_LEFT_WHEEL_DIAMETER),
-            new SwerveModule(REAR_RIGHT_ID, REAR_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS, REAR_RIGHT_WHEEL_DIAMETER)
+            new SwerveModule(FRONT_LEFT_ID, FRONT_LEFT_DRIVE_MOTOR_ID, FRONT_LEFT_STEER_MOTOR_ID, FRONT_LEFT_STEER_ENCODER_ID, FRONT_LEFT_STEER_ENCODER_OFFSET_ROTATIONS, FRONT_LEFT_WHEEL_DIAMETER, ARE_LEFT_DRIVE_MOTORS_INVERTED),
+            new SwerveModule(FRONT_RIGHT_ID, FRONT_RIGHT_DRIVE_MOTOR_ID, FRONT_RIGHT_STEER_MOTOR_ID, FRONT_RIGHT_STEER_ENCODER_ID, FRONT_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS, FRONT_RIGHT_WHEEL_DIAMETER, ARE_RIGHT_DRIVE_MOTORS_INVERTED),
+            new SwerveModule(REAR_LEFT_ID, REAR_LEFT_DRIVE_MOTOR_ID, REAR_LEFT_STEER_MOTOR_ID, REAR_LEFT_STEER_ENCODER_ID, REAR_LEFT_STEER_ENCODER_OFFSET_ROTATIONS, REAR_LEFT_WHEEL_DIAMETER, ARE_LEFT_DRIVE_MOTORS_INVERTED),
+            new SwerveModule(REAR_RIGHT_ID, REAR_RIGHT_DRIVE_MOTOR_ID, REAR_RIGHT_STEER_MOTOR_ID, REAR_RIGHT_STEER_ENCODER_ID, REAR_RIGHT_STEER_ENCODER_OFFSET_ROTATIONS, REAR_RIGHT_WHEEL_DIAMETER, ARE_RIGHT_DRIVE_MOTORS_INVERTED)
     };
 
     public static final SwerveDriveKinematics KINEMATICS = new SwerveDriveKinematics(AutonomousConstants.ROBOT_CONFIG.moduleLocations);
@@ -109,11 +130,11 @@ public class SwerveConstants {
         GYRO.applyConfiguration(config);
         GYRO.setSimulationYawVelocitySupplier(() -> RobotContainer.SWERVE.getRotationalVelocityRadiansPerSecond());//IMPORTANT: Leave as lambda expression, method reference will crash code
 
-        GYRO.registerThreadedSignal(Pigeon2Signal.YAW, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
-        GYRO.registerThreadedSignal(Pigeon2Signal.PITCH, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
-        GYRO.registerThreadedSignal(Pigeon2Signal.ROLL, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
-        GYRO.registerThreadedSignal(Pigeon2Signal.ACCELERATION_X, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
-        GYRO.registerThreadedSignal(Pigeon2Signal.ACCELERATION_Y, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
+        GYRO.registerSignal(Pigeon2Signal.YAW, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
+        GYRO.registerSignal(Pigeon2Signal.PITCH, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
+        GYRO.registerSignal(Pigeon2Signal.ROLL, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
+        GYRO.registerSignal(Pigeon2Signal.ACCELERATION_X, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
+        GYRO.registerSignal(Pigeon2Signal.ACCELERATION_Y, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
     }
 
     private static void configurePIDControllers() {

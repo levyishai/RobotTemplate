@@ -96,8 +96,8 @@ public class GTSAMPoseEstimator implements AutoCloseable {
                 swerveWheelPositions,
                 gyroRotations,
                 timestamps,
-                getGyroThreadedSignal(Pigeon2Signal.PITCH),
-                getGyroThreadedSignal(Pigeon2Signal.ROLL),
+                getGyroSignal(Pigeon2Signal.PITCH),
+                getGyroSignal(Pigeon2Signal.ROLL),
                 calculateHorizontalAccelerationsG()
         );
         for (OdometryStep step : steps) {
@@ -309,14 +309,13 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         return batch;
     }
 
-    private double[] getGyroThreadedSignal(Pigeon2Signal signal) {
-        final double[] values = RobotContainer.SWERVE.getThreadedGyroSignal(signal);
-        return values == null ? new double[0] : values;
+    private double[] getGyroSignal(Pigeon2Signal signal) {
+        return new double[]{RobotContainer.SWERVE.getGyroSignal(signal)};
     }
 
     private double[] calculateHorizontalAccelerationsG() {
-        final double[] accelerationsX = getGyroThreadedSignal(Pigeon2Signal.ACCELERATION_X);
-        final double[] accelerationsY = getGyroThreadedSignal(Pigeon2Signal.ACCELERATION_Y);
+        final double[] accelerationsX = getGyroSignal(Pigeon2Signal.ACCELERATION_X);
+        final double[] accelerationsY = getGyroSignal(Pigeon2Signal.ACCELERATION_Y);
         final double[] horizontalAccelerations = new double[Math.min(accelerationsX.length, accelerationsY.length)];
         for (int i = 0; i < horizontalAccelerations.length; i++)
             horizontalAccelerations[i] = Math.hypot(accelerationsX[i], accelerationsY[i]);

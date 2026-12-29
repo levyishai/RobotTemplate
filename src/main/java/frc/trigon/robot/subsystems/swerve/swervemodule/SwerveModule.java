@@ -26,24 +26,27 @@ public class SwerveModule {
     private final VelocityVoltage driveVelocityRequest = new VelocityVoltage(0).withUpdateFreqHz(SwerveModuleConstants.DRIVE_VELOCITY_REQUEST_UPDATE_FREQUENCY_HERTZ).withEnableFOC(SwerveModuleConstants.ENABLE_FOC);
     private final VoltageOut driveVoltageRequest = new VoltageOut(0).withEnableFOC(SwerveModuleConstants.ENABLE_FOC);
     private final double wheelDiameter;
+    private final boolean isDriveMotorInverted;
     private boolean shouldDriveMotorUseClosedLoop = true;
     private SwerveModuleState targetState = new SwerveModuleState();
-    private double[]
-            latestOdometryDrivePositions,
-            latestOdometrySteerPositions;
 
     /**
-     * Constructs a new SwerveModule with the given module ID, wheel diameter, and encoder offset.
+     * Constructs a new SwerveModule with the given IDs, wheel diameter, and encoder offset.
      *
-     * @param moduleID        the ID of the module
-     * @param offsetRotations the module's encoder offset in rotations
-     * @param wheelDiameter   the diameter of the wheel
+     * @param moduleID             the ID of the module, which its devices are logged by
+     * @param driveMotorID         the ID of the drive motor
+     * @param steerMotorID         the ID of the steer motor
+     * @param steerEncoderID       the ID of the steer encoder
+     * @param offsetRotations      the module's encoder offset in rotations
+     * @param wheelDiameter        the diameter of the wheel
+     * @param isDriveMotorInverted whether the drive motor drives forward when it turns clockwise
      */
-    public SwerveModule(int moduleID, double offsetRotations, double wheelDiameter) {
-        driveMotor = new TalonFXMotor(moduleID, "Module" + moduleID + "Drive", RobotConstants.CANIVORE_NAME);
-        steerMotor = new TalonFXMotor(moduleID + 4, "Module" + moduleID + "Steer", RobotConstants.CANIVORE_NAME);
-        steerEncoder = new CANcoderEncoder(moduleID + 4, "Module" + moduleID + "SteerEncoder", RobotConstants.CANIVORE_NAME);
+    public SwerveModule(int moduleID, int driveMotorID, int steerMotorID, int steerEncoderID, double offsetRotations, double wheelDiameter, boolean isDriveMotorInverted) {
+        driveMotor = new TalonFXMotor(driveMotorID, "Module" + moduleID + "Drive", RobotConstants.CANIVORE_NAME);
+        steerMotor = new TalonFXMotor(steerMotorID, "Module" + moduleID + "Steer", RobotConstants.CANIVORE_NAME);
+        steerEncoder = new CANcoderEncoder(steerEncoderID, "Module" + moduleID + "SteerEncoder", RobotConstants.CANIVORE_NAME);
         this.wheelDiameter = wheelDiameter;
+        this.isDriveMotorInverted = isDriveMotorInverted;
 
         configureHardware(offsetRotations);
     }
@@ -72,16 +75,11 @@ public class SwerveModule {
 
     /**
      * Updates the swerve module. Should be called periodically.
-     * This method updates the hardware, and their position variables.
-     * We save their positions to a variable instead of getting them directly because their signals update at a higher frequency than the main code loop.
      */
     public void updatePeriodically() {
         driveMotor.update();
         steerMotor.update();
         steerEncoder.update();
-
-        latestOdometryDrivePositions = driveMotor.getThreadedSignal(TalonFXSignal.POSITION);
-        latestOdometrySteerPositions = steerMotor.getThreadedSignal(TalonFXSignal.POSITION);
     }
 
     public void stop() {
@@ -119,17 +117,26 @@ public class SwerveModule {
     }
 
     /**
-     * Since the odometry updates faster than the main code thread,
-     * the odometry position is calculated with all odometry positions since the last main thread update.
-     *
-     * @param odometryUpdateIndex the index of the new odometry information since the last main thread update
-     * @return the position of the module at the given odometry update index
+     * @return the module's position for the odometry
      */
-    public SwerveModulePosition getOdometryPosition(int odometryUpdateIndex) {
+    public SwerveModulePosition getOdometryPosition() {
         return new SwerveModulePosition(
-                driveWheelRotationsToMeters(latestOdometryDrivePositions[odometryUpdateIndex]),
-                Rotation2d.fromRotations(latestOdometrySteerPositions[odometryUpdateIndex])
+                driveWheelRotationsToMeters(calculateDriveWheelRotations(driveMotor.getSignal(TalonFXSignal.POSITION), steerMotor.getSignal(TalonFXSignal.POSITION))),
+                getCurrentSteerAngle()
         );
+    }
+
+    /**
+     * Steering a module also turns its wheel relative to the drive motor, so the drive motor's position alone isn't how far the wheel rolled.
+     * Steering turns the wheel the same way in every module, while an inverted drive motor counts it the other way, so the sign depends on the inversion.
+     *
+     * @param driveMotorRotations the drive motor's position, in rotations of the wheel
+     * @param steerRotations      the steer motor's position in rotations
+     * @return the rotations of the wheel
+     */
+    private double calculateDriveWheelRotations(double driveMotorRotations, double steerRotations) {
+        final double rotationsFromSteering = steerRotations * SwerveModuleConstants.WHEEL_ROTATIONS_PER_STEER_ROTATION;
+        return isDriveMotorInverted ? driveMotorRotations + rotationsFromSteering : driveMotorRotations - rotationsFromSteering;
     }
 
     private boolean willOptimize(SwerveModuleState state) {
@@ -195,23 +202,23 @@ public class SwerveModule {
     }
 
     private void configureDriveMotor() {
-        driveMotor.applyConfiguration(SwerveModuleConstants.generateDriveMotorConfiguration());
+        driveMotor.applyConfiguration(SwerveModuleConstants.generateDriveMotorConfiguration(isDriveMotorInverted));
         driveMotor.setPhysicsSimulation(SwerveModuleConstants.createDriveMotorSimulation());
 
         driveMotor.registerSignal(TalonFXSignal.VELOCITY, 100);
         driveMotor.registerSignal(TalonFXSignal.TORQUE_CURRENT, 100);
         driveMotor.registerSignal(TalonFXSignal.MOTOR_VOLTAGE, 100);
-        driveMotor.registerThreadedSignal(TalonFXSignal.POSITION, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
+        driveMotor.registerSignal(TalonFXSignal.POSITION, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
     }
 
     private void configureSteerMotor() {
-        steerMotor.applyConfiguration(SwerveModuleConstants.generateSteerMotorConfiguration(steerMotor.getID()));
+        steerMotor.applyConfiguration(SwerveModuleConstants.generateSteerMotorConfiguration(steerEncoder.getID()));
         steerMotor.setPhysicsSimulation(SwerveModuleConstants.createSteerMotorSimulation());
 
         steerMotor.registerSignal(TalonFXSignal.VELOCITY, 100);
         steerMotor.registerSignal(TalonFXSignal.TORQUE_CURRENT, 100);
         steerMotor.registerSignal(TalonFXSignal.MOTOR_VOLTAGE, 100);
-        steerMotor.registerThreadedSignal(TalonFXSignal.POSITION, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
+        steerMotor.registerSignal(TalonFXSignal.POSITION, RobotPoseEstimatorConstants.ODOMETRY_FREQUENCY_HERTZ);
     }
 
     private void configureSteerEncoder(double offsetRotations) {
