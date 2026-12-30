@@ -23,7 +23,7 @@ public class SwerveModuleConstants {
      * How many rotations the drive wheel turns when the module steers one rotation and the drive motor stands still. The simulated modules don't have this coupling.
      */
     static final double WHEEL_ROTATIONS_PER_STEER_ROTATION = RobotHardwareStats.isSimulation() ? 0 : DRIVE_MOTOR_ROTATIONS_PER_STEER_ROTATION / DRIVE_MOTOR_GEAR_RATIO;
-    static final boolean ENABLE_FOC = true;
+    static final boolean ENABLE_FOC = false;//Requires Phoenix Pro, which the test robot doesn't have
 
     private static final double
             DRIVE_MOMENT_OF_INERTIA = 0.003,
@@ -111,7 +111,7 @@ public class SwerveModuleConstants {
         config.CurrentLimits.StatorCurrentLimitEnable = true;
 
         config.Feedback.RotorToSensorRatio = STEER_MOTOR_GEAR_RATIO;
-        config.Feedback.FeedbackSensorSource = FeedbackSensorSourceValue.FusedCANcoder;
+        config.Feedback.FeedbackSensorSource = FeedbackSensorSourceValue.RemoteCANcoder;//FusedCANcoder requires Phoenix Pro
         config.Feedback.FeedbackRemoteSensorID = feedbackRemoteSensorID;
 
         config.Slot0.kP = RobotHardwareStats.isSimulation() ? 120 : 100;
