@@ -12,6 +12,7 @@ public class GTSAMPoseEstimatorConstants {
     static final String LOGGING_PATH = "GTSAMPoseEstimator/";
     static final String SHOULD_USE_GTSAM_DASHBOARD_KEY = "GTSAMPoseEstimator/ShouldUseGTSAM";
     static final boolean SHOULD_USE_GTSAM_BY_DEFAULT = true;
+    static final String SHOULD_RELEARN_CAMERAS_DASHBOARD_KEY = "GTSAMPoseEstimator/ShouldRelearnCameras";
     /**
      * The saved map the localizer starts from. A missing or unreadable file means the field layout is used, with a logged warning.
      */
@@ -33,6 +34,13 @@ public class GTSAMPoseEstimatorConstants {
     static final double CAMERA_CALIBRATION_TIMEOUT_SECONDS = 10;
     static final TagEstimationConfig TAG_ESTIMATION_CONFIG = new TagEstimationConfig();
     static final double PIXEL_STANDARD_DEVIATION = 1.0;
+    /**
+     * How far from its configured mount a camera may be while the mounts are relearned: x, y and z, then roll, pitch and yaw. It is wide
+     * enough for a camera that was hit.
+     */
+    static final PoseStandardDeviations RELEARNED_MOUNT_STANDARD_DEVIATIONS = new PoseStandardDeviations(
+            0.03, 0.03, 0.03, Math.toRadians(3), Math.toRadians(3), Math.toRadians(3)
+    );
 
     static final PoseStandardDeviations POSE_RESET_STANDARD_DEVIATIONS = new PoseStandardDeviations(
             0.05, 0.05, 0.01, 0.01, 0.01, Math.toRadians(2)

@@ -8,6 +8,7 @@ import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
+import com.levyishai.gtsamlocalizer.config.EstimationMode;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.config.TagConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
@@ -63,8 +64,13 @@ public class GTSAMPoseEstimator implements AutoCloseable {
             GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_DASHBOARD_KEY,
             GTSAMPoseEstimatorConstants.SHOULD_USE_GTSAM_BY_DEFAULT
     );
+    private final LoggedNetworkBoolean shouldRelearnCameras = new LoggedNetworkBoolean(
+            GTSAMPoseEstimatorConstants.SHOULD_RELEARN_CAMERAS_DASHBOARD_KEY,
+            false
+    );
     /** The running localizer's settings, null until it starts. */
     private GTSAMLocalizerConfig config = null;
+    private boolean isRelearningCameras = false;
     private GTSAMCycleBatch batch = null;
     private long cycleID = 0;
     private boolean wasResetBeforeStart = false;
@@ -119,7 +125,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         addCameraInputs();
         if (config == null && shouldStart(cycleTimeSeconds))
             startLocalizer(wasResetBeforeStart ? existingEstimatorPose : null);
-        else if (config != null && hasNewCameraCalibration())
+        else if (config != null && (hasNewCameraCalibration() || shouldRelearnCameras.get() != isRelearningCameras))
             startLocalizer(isUsingGTSAM ? gtsamPose : existingEstimatorPose);
 
         gtsamPoseEstimatorIO.updateInputs(inputs);
@@ -208,11 +214,17 @@ public class GTSAMPoseEstimator implements AutoCloseable {
     /**
      * Starts the localizer with the cameras' newest calibrations, replacing a running one. The first start resets to the existing
      * estimator's pose when a reset was made before it, since that estimator has tracked the robot since the reset. A restart for a new
-     * camera calibration resets to the pose the robot uses, and a restart the fallback policy asks for, to the existing estimator's pose.
+     * camera calibration, or for the dashboard's relearning switch, resets to the pose the robot uses, and a restart the fallback policy
+     * asks for, to the existing estimator's pose.
+     * <p>
+     * While the switch is on, every camera's mount is learned around its configured one, for a camera that was hit and moved. It takes a
+     * restart: a localizer that already knows a mount well does not follow a sudden move of it. Switched off, the configured mounts are
+     * used again.
      *
      * @param resetPose the pose the started localizer is reset to, or null for no reset
      */
     private void startLocalizer(Pose2d resetPose) {
+        isRelearningCameras = shouldRelearnCameras.get();
         config = createConfig();
         gtsamPoseEstimatorIO.start(config);
         Logger.recordOutput(GTSAMPoseEstimatorConstants.LOGGING_PATH + "LibraryVersion", GTSAMLocalizerVersion.VERSION);
@@ -245,8 +257,11 @@ public class GTSAMPoseEstimator implements AutoCloseable {
 
         for (int cameraID = 0; cameraID < aprilTagCameras.length; cameraID++) {
             final CameraConfig cameraConfig = createCameraConfig(cameraID);
-            if (cameraConfig != null)
-                newConfig.cameras.put(cameraID, cameraConfig);
+            if (cameraConfig == null)
+                continue;
+            cameraConfig.mountMode = isRelearningCameras ? EstimationMode.ESTIMATE : EstimationMode.FIXED;
+            cameraConfig.mountPriorStandardDeviations = GTSAMPoseEstimatorConstants.RELEARNED_MOUNT_STANDARD_DEVIATIONS;
+            newConfig.cameras.put(cameraID, cameraConfig);
         }
         return newConfig;
     }
@@ -335,6 +350,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         Logger.recordOutput(path + "FallbackReason", latestDecision.reason().name());
         Logger.recordOutput(path + "RestartCount", fallbackPolicy.getRestartCount());
         Logger.recordOutput(path + "IsWaitingForCameraCalibration", config == null);
+        Logger.recordOutput(path + "IsRelearningCameras", isRelearningCameras);
         Logger.recordOutput(path + "ConfiguredCameraIDs", config == null ? new int[0] : config.cameras.keySet().stream().mapToInt(Integer::intValue).toArray());
         Logger.recordOutput(path + "OdometryQuality/KinematicResidualMeters", odometryStepBuilder.getLatestKinematicResidualMeters());
         Logger.recordOutput(path + "OdometryQuality/YawMismatchRadians", odometryStepBuilder.getLatestYawMismatchRadians());
@@ -358,7 +374,10 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         });
         Logger.recordOutput(path + "HeadingStandardDeviationRadians", latestResult.headingStandardDeviationRadians());
         logFrameReports(path, latestResult.frameReports());
-        latestResult.estimationReport().ifPresent(report -> logMap(path + "Map/", report));
+        latestResult.estimationReport().ifPresent(report -> {
+            logMap(path + "Map/", report);
+            logCameraMounts(path + "CameraMounts/", report);
+        });
     }
 
     private void logFrameReports(String path, List<FrameReport> frameReports) {
@@ -389,6 +408,22 @@ public class GTSAMPoseEstimator implements AutoCloseable {
         Logger.recordOutput(path + "TagPoses", tagPoses.toArray(new Pose3d[0]));
         Logger.recordOutput(path + "TagIDs", tagIDs.stream().mapToInt(Integer::intValue).toArray());
         Logger.recordOutput(path + "TagShiftsMeters", tagShiftsMeters.stream().mapToDouble(Double::doubleValue).toArray());
+    }
+
+    /**
+     * Logs each relearned mount, to copy into the camera's constants, and how far it is from the configured one.
+     */
+    private void logCameraMounts(String path, EstimationReport report) {
+        for (QuantityEstimate estimate : report.quantities()) {
+            if (estimate.kind() != QuantityKind.CAMERA_MOUNT)
+                continue;
+            final Pose3d mount = toPose3d(estimate.value()), configuredMount = toPose3d(estimate.startValue());
+            final String cameraPath = path + "Camera" + estimate.id() + "/";
+            Logger.recordOutput(cameraPath + "RobotToCamera", mount);
+            Logger.recordOutput(cameraPath + "ShiftMeters", mount.getTranslation().getDistance(configuredMount.getTranslation()));
+            Logger.recordOutput(cameraPath + "ShiftDegrees", Math.toDegrees(mount.getRotation().minus(configuredMount.getRotation()).getAngle()));
+            Logger.recordOutput(cameraPath + "IsTightened", estimate.isTightened());
+        }
     }
 
     private Pose3d toPose3d(List<Double> pose) {
