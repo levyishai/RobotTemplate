@@ -6,9 +6,6 @@ import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.GTSAMPoseEstimatorIO;
 import frc.trigon.robot.poseestimation.gtsamposeestimator.GTSAMPoseEstimatorInputsAutoLogged;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -18,20 +15,13 @@ import java.util.concurrent.CompletableFuture;
  */
 public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     private final GTSAMAsyncRunner runner = new GTSAMAsyncRunner();
-    private final Path mapFilePath;
     private final List<String> warnings = new ArrayList<>();
-    private String mapText = "";
     private CompletableFuture<List<String>> warningsFuture = null;
-
-    public GTSAMPoseEstimatorIOReal(Path mapFilePath) {
-        this.mapFilePath = mapFilePath;
-    }
 
     @Override
     protected void start(GTSAMLocalizerConfig config) {
         warnings.clear();
-        mapText = readMapText();
-        runner.start(config, mapText);
+        runner.start(config, "");
         warningsFuture = runner.getWarnings();
     }
 
@@ -43,7 +33,6 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     @Override
     protected void updateInputs(GTSAMPoseEstimatorInputsAutoLogged inputs) {
         inputs.status = runner.getStatus();
-        inputs.mapText = mapText;
         inputs.warnings = getWarnings();
     }
 
@@ -53,7 +42,7 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
     }
 
     /**
-     * @return the map file's warnings and, once the runner has them, the localizer's warnings about its config and map
+     * @return the localizer's warnings about its config, once the runner has them
      */
     private String[] getWarnings() {
         if (warningsFuture != null && warningsFuture.isDone()) {
@@ -62,18 +51,5 @@ public class GTSAMPoseEstimatorIOReal extends GTSAMPoseEstimatorIO {
             warningsFuture = null;
         }
         return warnings.toArray(new String[0]);
-    }
-
-    private String readMapText() {
-        if (!Files.exists(mapFilePath)) {
-            warnings.add("There is no map file at " + mapFilePath + ", so the field layout is used");
-            return "";
-        }
-        try {
-            return Files.readString(mapFilePath);
-        } catch (IOException exception) {
-            warnings.add("The map file " + mapFilePath + " could not be read, so the field layout is used: " + exception);
-            return "";
-        }
     }
 }

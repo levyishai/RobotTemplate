@@ -38,23 +38,30 @@ public class CameraConstants {
                     new Translation3d(0, 0, 0),
                     new Rotation3d(0, 0, 0)
             );
+    private static final double
+            FRONT_LEFT_APRIL_TAG_CAMERA_TIME_OFFSET_SECONDS = 0,
+            FRONT_RIGHT_APRIL_TAG_CAMERA_TIME_OFFSET_SECONDS = 0,
+            REAR_APRIL_TAG_CAMERA_TIME_OFFSET_SECONDS = 0;
     public static final AprilTagCamera//TODO: Set each name to the camera's name in PhotonVision
             FRONT_LEFT_APRIL_TAG_CAMERA = new AprilTagCamera(
             AprilTagCameraConstants.AprilTagCameraType.PHOTON_CAMERA,
             "FrontLeftAprilTagCamera",
             ROBOT_CENTER_TO_FRONT_LEFT_APRIL_TAG_CAMERA,
+            FRONT_LEFT_APRIL_TAG_CAMERA_TIME_OFFSET_SECONDS,
             APRIL_TAG_CAMERA_STANDARD_DEVIATIONS
     ),
             FRONT_RIGHT_APRIL_TAG_CAMERA = new AprilTagCamera(
                     AprilTagCameraConstants.AprilTagCameraType.PHOTON_CAMERA,
                     "FrontRightAprilTagCamera",
                     ROBOT_CENTER_TO_FRONT_RIGHT_APRIL_TAG_CAMERA,
+                    FRONT_RIGHT_APRIL_TAG_CAMERA_TIME_OFFSET_SECONDS,
                     APRIL_TAG_CAMERA_STANDARD_DEVIATIONS
             ),
             REAR_APRIL_TAG_CAMERA = new AprilTagCamera(
                     AprilTagCameraConstants.AprilTagCameraType.PHOTON_CAMERA,
                     "RearAprilTagCamera",
                     ROBOT_CENTER_TO_REAR_APRIL_TAG_CAMERA,
+                    REAR_APRIL_TAG_CAMERA_TIME_OFFSET_SECONDS,
                     APRIL_TAG_CAMERA_STANDARD_DEVIATIONS
             );
 }

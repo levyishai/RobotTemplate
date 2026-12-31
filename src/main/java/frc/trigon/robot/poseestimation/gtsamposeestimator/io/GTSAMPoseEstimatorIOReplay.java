@@ -63,7 +63,7 @@ public class GTSAMPoseEstimatorIOReplay extends GTSAMPoseEstimatorIO {
 
     private void startRunner() {
         runner = new GTSAMInlineRunner();
-        runner.start(config, loggedInputs.mapText);
+        runner.start(config, "");
         if (batchFilePath != null)
             runner.startWritingBatches(batchFilePath);
     }

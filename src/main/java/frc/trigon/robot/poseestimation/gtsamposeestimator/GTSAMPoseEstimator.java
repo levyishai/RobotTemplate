@@ -278,6 +278,7 @@ public class GTSAMPoseEstimator implements AutoCloseable {
 
         final CameraConfig cameraConfig = new CameraConfig();
         cameraConfig.robotToCamera = aprilTagCamera.getDynamicCameraTransform().get3dRobotCenterToCamera(0);
+        cameraConfig.timeOffsetSeconds = aprilTagCamera.getTimeOffsetSeconds();
         cameraConfig.setIntrinsics(cameraInputs.cameraMatrix, cameraInputs.distortionCoefficients);
         cameraConfig.pixelStandardDeviation = GTSAMPoseEstimatorConstants.PIXEL_STANDARD_DEVIATION;
         return cameraConfig;

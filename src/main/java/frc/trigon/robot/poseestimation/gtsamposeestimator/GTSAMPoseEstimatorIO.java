@@ -25,7 +25,7 @@ public class GTSAMPoseEstimatorIO implements AutoCloseable {
                     GTSAMPoseEstimatorConstants.RESOLVE_LOGGING_PATH,
                     GTSAMPoseEstimatorConstants.RESOLVE_BATCH_FILE_PATH
             );
-        return new GTSAMPoseEstimatorIOReal(GTSAMPoseEstimatorConstants.MAP_FILE_PATH);
+        return new GTSAMPoseEstimatorIOReal();
     }
 
     /**
@@ -54,7 +54,6 @@ public class GTSAMPoseEstimatorIO implements AutoCloseable {
     @AutoLog
     public static class GTSAMPoseEstimatorInputs {
         public RunnerStatus status = RunnerStatus.EMPTY;
-        public String mapText = "";
         public String[] warnings = new String[0];
     }
 }

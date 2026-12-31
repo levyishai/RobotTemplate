@@ -4,7 +4,6 @@ import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
 import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
 import edu.wpi.first.math.util.Units;
-import edu.wpi.first.wpilibj.Filesystem;
 
 import java.nio.file.Path;
 
@@ -13,10 +12,6 @@ public class GTSAMPoseEstimatorConstants {
     static final String SHOULD_USE_GTSAM_DASHBOARD_KEY = "GTSAMPoseEstimator/ShouldUseGTSAM";
     static final boolean SHOULD_USE_GTSAM_BY_DEFAULT = true;
     static final String SHOULD_RELEARN_CAMERAS_DASHBOARD_KEY = "GTSAMPoseEstimator/ShouldRelearnCameras";
-    /**
-     * The saved map the localizer starts from. A missing or unreadable file means the field layout is used, with a logged warning.
-     */
-    static final Path MAP_FILE_PATH = Filesystem.getDeployDirectory().toPath().resolve("gtsam").resolve("map.txt");
     /**
      * Whether a replay solves the logged batches again (to try new settings) on top of replaying the logged results.
      * Its results are logged under {@link #RESOLVE_LOGGING_PATH}, and the robot keeps using the logged ones.

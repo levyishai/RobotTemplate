@@ -19,6 +19,7 @@ public class AprilTagCamera {
     protected final String name;
     private final AprilTagCameraInputsAutoLogged inputs = new AprilTagCameraInputsAutoLogged();
     private final DynamicCameraTransform dynamicCameraTransform;
+    private final double timeOffsetSeconds;
     private final StandardDeviations standardDeviations;
     private final AprilTagCameraIO aprilTagCameraIO;
     private Pose2d
@@ -33,13 +34,15 @@ public class AprilTagCamera {
      * @param aprilTagCameraType  the type of camera
      * @param name                the camera's name
      * @param robotCenterToCamera the static transform from robot center to camera
+     * @param timeOffsetSeconds   how much later the camera's frames were really taken than their timestamps say.
+     *                            Used only by the GTSAM pose estimator, and measured by its calibration tool
      * @param standardDeviations  the initial calibrated standard deviations for the camera's estimated pose,
      *                            adjusted based on distance from tags and number of visible tags
      */
     public AprilTagCamera(AprilTagCameraConstants.AprilTagCameraType aprilTagCameraType,
-                          String name, Transform3d robotCenterToCamera,
+                          String name, Transform3d robotCenterToCamera, double timeOffsetSeconds,
                           StandardDeviations standardDeviations) {
-        this(aprilTagCameraType, name, new DynamicCameraTransform(robotCenterToCamera), standardDeviations);
+        this(aprilTagCameraType, name, new DynamicCameraTransform(robotCenterToCamera), timeOffsetSeconds, standardDeviations);
     }
 
     /**
@@ -49,15 +52,18 @@ public class AprilTagCamera {
      * @param name                   the camera's name
      * @param dynamicCameraTransform the dynamic transform from robot center to camera,
      *                               supports time-dependent camera positioning
+     * @param timeOffsetSeconds      how much later the camera's frames were really taken than their timestamps say.
+     *                               Used only by the GTSAM pose estimator, and measured by its calibration tool
      * @param standardDeviations     the initial calibrated standard deviations for the camera's estimated pose,
      *                               adjusted based on distance from tags and number of visible tags
      */
     public AprilTagCamera(AprilTagCameraConstants.AprilTagCameraType aprilTagCameraType,
-                          String name, DynamicCameraTransform dynamicCameraTransform,
+                          String name, DynamicCameraTransform dynamicCameraTransform, double timeOffsetSeconds,
                           StandardDeviations standardDeviations) {
         this.name = name;
         this.standardDeviations = standardDeviations;
         this.dynamicCameraTransform = dynamicCameraTransform;
+        this.timeOffsetSeconds = timeOffsetSeconds;
 
         aprilTagCameraIO = AprilTagCameraIO.generateIO(aprilTagCameraType, name, dynamicCameraTransform);
     }
@@ -114,6 +120,10 @@ public class AprilTagCamera {
 
     public DynamicCameraTransform getDynamicCameraTransform() {
         return dynamicCameraTransform;
+    }
+
+    public double getTimeOffsetSeconds() {
+        return timeOffsetSeconds;
     }
 
     private StandardDeviations calculateStandardDeviations(Pose2d estimatedRobotPose) {
